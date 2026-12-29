@@ -3,7 +3,7 @@
 // defecto y quién los edita); la base solo guarda lo que alguien cambió. Cada fase nueva agrega
 // aquí sus ajustes y el código los lee con cfgTexto() / cfgNum() / cfgBool().
 
-const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
+export const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
 
 export type CategoriaId =
   | "negocio"
@@ -72,7 +72,7 @@ export const CATEGORIAS: { id: CategoriaId; nombre: string; ayuda: string }[] =
     {
       id: "seguridad",
       nombre: "Seguridad",
-      ayuda: "Estos ajustes los cambia solo el administrador.",
+      ayuda: "Estos ajustes los cambia solo el superadministrador.",
     },
     {
       id: "operacion",
@@ -100,8 +100,11 @@ export type Definicion = {
   max?: number;
   maxLen?: number;
   requerido?: boolean;
-  /** 'admin': solo el administrador lo cambia, aunque otro usuario tenga config.editar. */
-  editablePor: "admin" | "config.editar";
+  /**
+   * 'admin': solo los administradores, aunque otro usuario tenga config.editar.
+   * 'superadmin': acceso, destino de los correos, enlaces a clientes y dinero.
+   */
+  editablePor: "superadmin" | "admin" | "config.editar";
 };
 
 export const DEFINICIONES: Definicion[] = [
@@ -160,7 +163,7 @@ export const DEFINICIONES: Definicion[] = [
     tipo: "email",
     defecto: "",
     maxLen: 120,
-    editablePor: "admin",
+    editablePor: "superadmin",
     ayuda:
       "Debe ser de un dominio verificado en Resend. Para pruebas puedes usar onboarding@resend.dev (solo envía a tu propio correo).",
   },
@@ -181,7 +184,7 @@ export const DEFINICIONES: Definicion[] = [
     tipo: "email",
     defecto: "",
     maxLen: 120,
-    editablePor: "admin",
+    editablePor: "superadmin",
     ayuda: "Si el cliente responde el correo, la respuesta llega aquí.",
   },
   {
@@ -191,7 +194,7 @@ export const DEFINICIONES: Definicion[] = [
     tipo: "email",
     defecto: "",
     maxLen: 120,
-    editablePor: "admin",
+    editablePor: "superadmin",
     ayuda:
       "Recibe un aviso de cada reserva y cotización nueva. Vacío = no se envían avisos internos.",
   },
@@ -202,7 +205,7 @@ export const DEFINICIONES: Definicion[] = [
     tipo: "email",
     defecto: "",
     maxLen: 120,
-    editablePor: "admin",
+    editablePor: "superadmin",
     ayuda:
       "Si lo llenas, TODOS los correos van solo a esta dirección, con el destinatario real en el asunto. Vacíalo para enviar a los clientes.",
   },
@@ -271,7 +274,7 @@ export const DEFINICIONES: Definicion[] = [
     defecto: "https://crm-api.luxurytransfersriviera.com.mx",
     maxLen: 200,
     requerido: true,
-    editablePor: "admin",
+    editablePor: "superadmin",
     ayuda: "En pruebas locales puedes usar http://localhost:8787.",
   },
   {
@@ -333,7 +336,7 @@ export const DEFINICIONES: Definicion[] = [
     defecto: "https://luxurytransfersriviera.com.mx",
     maxLen: 200,
     requerido: true,
-    editablePor: "admin",
+    editablePor: "superadmin",
     ayuda:
       "El voucher se abre en {sitio}/voucher o {sitio}/es/voucher. En pruebas locales: http://localhost:4321.",
   },
@@ -395,7 +398,7 @@ export const DEFINICIONES: Definicion[] = [
     defecto: 18.5,
     min: 10,
     max: 40,
-    editablePor: "admin",
+    editablePor: "superadmin",
     ayuda: "Más alto = se cobra más en pesos.",
   },
   {
@@ -406,7 +409,7 @@ export const DEFINICIONES: Definicion[] = [
     defecto: 11.5,
     min: 7,
     max: 30,
-    editablePor: "admin",
+    editablePor: "superadmin",
     ayuda:
       "El CAD se calcula como MXN ÷ esta tasa, así que va al revés: más alto = se cobra menos en dólares canadienses.",
   },
@@ -420,7 +423,7 @@ export const DEFINICIONES: Definicion[] = [
     defecto: 15,
     min: 0,
     max: 100,
-    editablePor: "admin",
+    editablePor: "superadmin",
     ayuda: "0 quita la tarifa Premium del sitio: solo se podrá reservar Economy.",
   },
   {
@@ -429,7 +432,7 @@ export const DEFINICIONES: Definicion[] = [
     etiqueta: "Aumentos por fecha del servicio",
     tipo: "recargos",
     defecto: '[{"desde":"2026-12-31","hasta":"2027-01-01","pct":10}]',
-    editablePor: "admin",
+    editablePor: "superadmin",
     ayuda:
       "Incluye el primer y el último día. Se aplica por separado a la ida y al regreso, antes del aumento Premium y del cupón. Si dos periodos coinciden, se usa el mayor.",
   },
@@ -467,7 +470,7 @@ export const DEFINICIONES: Definicion[] = [
     defecto: 90,
     min: 0,
     max: 100,
-    editablePor: "admin",
+    editablePor: "superadmin",
     ayuda: "Se calcula sobre lo pagado (pago completo o anticipo).",
   },
   {
@@ -479,7 +482,7 @@ export const DEFINICIONES: Definicion[] = [
     defecto: 24,
     min: 0,
     max: 720,
-    editablePor: "admin",
+    editablePor: "superadmin",
     ayuda:
       "Con menos tiempo (o no-show) no corresponde reembolso por política.",
   },
@@ -492,7 +495,7 @@ export const DEFINICIONES: Definicion[] = [
     defecto: 7,
     min: 1,
     max: 30,
-    editablePor: "admin",
+    editablePor: "superadmin",
     ayuda:
       "Se renueva mientras se use el panel. Aplica a sesiones nuevas y a renovaciones.",
   },
@@ -505,8 +508,21 @@ export const DEFINICIONES: Definicion[] = [
     defecto: 10,
     min: 10,
     max: 64,
-    editablePor: "admin",
+    editablePor: "superadmin",
     ayuda: "Solo puede subir de 10. Aplica a contraseñas nuevas o cambiadas.",
+  },
+  {
+    clave: "seguridad.max_admins",
+    categoria: "seguridad",
+    etiqueta: "Máximo de administradores",
+    tipo: "entero",
+    unidad: "cuentas",
+    defecto: 4,
+    min: 1,
+    max: 20,
+    editablePor: "superadmin",
+    ayuda:
+      "Cuenta al superadministrador y a los administradores desactivados. Bajarlo no quita a los que ya existen.",
   },
   {
     clave: "pagos.anticipo_umbral_usd",

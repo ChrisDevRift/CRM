@@ -11,6 +11,7 @@ import { consultaRoutes } from "./routes/consulta";
 import { usuariosRoutes } from "./routes/usuarios";
 import { productosRoutes } from "./routes/productos";
 import { itemsRoutes } from "./routes/items";
+import { origenPermitido } from "./lib/origen";
 import { asegurarConfig } from "./lib/config";
 import { configRoutes } from "./routes/config";
 import { notificacionesRoutes } from "./routes/notificaciones";
@@ -26,6 +27,7 @@ import { operacionRoutes, asignacionesRoutes } from "./routes/operacion";
 import { pagosRoutes, pagosGeneralRoutes } from "./routes/pagos";
 import { nuevaReservaRoutes, anclasRoutes } from "./routes/nueva-reserva";
 import { gruposRoutes } from "./routes/grupos";
+import { mantenimientoRoutes } from "./routes/mantenimiento";
 
 const app = new Hono<{ Bindings: Bindings }>();
 // Mantiene al día (cada 30 s) la configuración que leen auth, moneda y contraseñas.
@@ -45,12 +47,7 @@ app.use("*", async (c, next) => {
 // API a cualquier sitio.
 app.use("*", (c, next) =>
   cors({
-    origin: (origin) => {
-      const permitidos = (c.env.CORS_ORIGIN || "")
-        .split(",")
-        .map((s) => s.trim());
-      return origin && permitidos.includes(origin) ? origin : "";
-    },
+    origin: (origin) => (origenPermitido(c.env, origin) ? origin : ""),
     credentials: true,
     allowMethods: ["GET", "POST", "PATCH", "DELETE", "OPTIONS"],
     allowHeaders: ["Content-Type", "Authorization"],
@@ -98,6 +95,7 @@ app.route("/pagos", pagosGeneralRoutes);
 app.route("/reservas", nuevaReservaRoutes);
 app.route("/catalogos", anclasRoutes);
 app.route("/grupos", gruposRoutes);
+app.route("/mantenimiento", mantenimientoRoutes);
 
 export default {
   fetch: app.fetch,

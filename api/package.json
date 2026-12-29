@@ -10,6 +10,7 @@
     "create-admin": "node scripts/create-admin.mjs",
     "sync-anclas": "node scripts/sync-anclas.mjs",
     "import-sheet": "node scripts/import-sheet.mjs",
+    "verificar-reset": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/verificar-reset.mjs",
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {

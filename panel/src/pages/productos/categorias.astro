@@ -96,6 +96,7 @@ import AppLayout from '../../layouts/AppLayout.astro';
 
 <script>
   import { API_URL } from '../../lib/api';
+  import { esAdmin } from '../../lib/roles';
   import { confirmarGuardado } from '../../lib/aviso';
 
   type Cat = { id: number; nombre_es: string; nombre_en: string; orden: number; activo: number; productos: number };
@@ -105,7 +106,7 @@ import AppLayout from '../../layouts/AppLayout.astro';
   const errorEl = document.querySelector<HTMLParagraphElement>('#cat-error')!;
 
   let usuario: { rol: string; permisos?: string[] } | null = null;
-  const puedeEditar = () => !!usuario && (usuario.rol === 'admin' || (usuario.permisos ?? []).includes('productos.editar'));
+  const puedeEditar = () => !!usuario && (esAdmin(usuario) || (usuario.permisos ?? []).includes('productos.editar'));
 
   function entrada(tipo: 'text' | 'number', valor: string, max?: number): HTMLInputElement {
     const i = document.createElement('input');

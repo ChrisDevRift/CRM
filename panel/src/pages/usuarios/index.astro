@@ -56,8 +56,8 @@ import AppLayout from '../../layouts/AppLayout.astro';
   }
   .lista :global(.fila) {
     display: grid;
-    grid-template-columns: minmax(160px, 1fr) minmax(200px, 1.4fr) 90px 190px 170px 90px;
-    min-width: 900px;
+    grid-template-columns: minmax(160px, 1fr) minmax(200px, 1.4fr) 190px 190px 170px 90px;
+    min-width: 1000px;
     gap: 12px;
     align-items: center;
     padding: 12px 4px;
@@ -76,6 +76,23 @@ import AppLayout from '../../layouts/AppLayout.astro';
   .lista :global(.fila__num) {
     text-align: right;
   }
+  .lista :global(.rol) {
+    border: 1px solid var(--border);
+    border-radius: 999px;
+    padding: 2px 10px;
+    font-size: 0.78rem;
+    justify-self: start;
+    max-width: 100%;
+  }
+  .lista :global(.rol--admin),
+  .lista :global(.rol--superadmin) {
+    border-color: var(--accent);
+    color: var(--accent);
+  }
+  .lista :global(.rol--superadmin) {
+    background: var(--accent);
+    color: var(--on-accent);
+  }
   .lista :global(.fila__apagado) {
     color: var(--text-muted);
   }
@@ -91,6 +108,7 @@ import AppLayout from '../../layouts/AppLayout.astro';
 
 <script>
   import { API_URL } from '../../lib/api';
+  import { esAdmin, ETIQUETA_ROL } from '../../lib/roles';
 
   const filas = document.querySelector<HTMLDivElement>('#lista-filas')!;
   const msg = document.querySelector<HTMLParagraphElement>('#lista-msg')!;
@@ -104,6 +122,8 @@ import AppLayout from '../../layouts/AppLayout.astro';
     debe_cambiar_password: number;
     ultimo_acceso: string | null;
     permisos: number;
+    plantilla: string | null;
+    puede_gestionar: boolean;
   };
 
   function celda(texto: string, clase = ''): HTMLSpanElement {
@@ -135,10 +155,12 @@ import AppLayout from '../../layouts/AppLayout.astro';
       a.className = 'fila';
       a.href = `/usuarios/${u.id}`;
       const estado = !u.activo ? 'Inactivo' : u.debe_cambiar_password ? 'Activo (contraseña provisional)' : 'Activo';
+      const rol = celda(u.plantilla ? `Agente · ${u.plantilla}` : (ETIQUETA_ROL[u.rol] ?? u.rol), `rol rol--${u.rol}`);
+      if (!u.puede_gestionar) a.title = 'Solo el superadministrador puede editar a un administrador.';
       a.append(
         celda(u.nombre),
         celda(u.email),
-        celda(u.rol === 'admin' ? 'Administrador' : 'Agente'),
+        rol,
         celda(estado, u.activo ? 'fila__activo' : 'fila__apagado'),
         celda(
           u.ultimo_acceso
@@ -146,7 +168,7 @@ import AppLayout from '../../layouts/AppLayout.astro';
             : 'Nunca',
           u.ultimo_acceso ? '' : 'fila__apagado',
         ),
-        celda(u.rol === 'admin' ? 'Todos' : String(u.permisos), 'fila__num'),
+        celda(esAdmin(u) ? 'Todos' : String(u.permisos), 'fila__num'),
       );
       filas.append(a);
     }

@@ -1,0 +1,6 @@
+# Solo aplica a los archivos estáticos (/_astro, /scripts). Cloudflare Pages ignora este archivo en las
+# páginas que genera el servidor: esas cabeceras, incluida la CSP, las pone src/middleware.ts.
+/*
+  X-Frame-Options: DENY
+  X-Content-Type-Options: nosniff
+  Referrer-Policy: strict-origin-when-cross-origin

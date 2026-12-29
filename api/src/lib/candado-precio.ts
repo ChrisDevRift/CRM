@@ -2,6 +2,7 @@
 // Única regla que decide si se puede cambiar el precio de un traslado (o algo que lo afecta).
 // Toda ruta que escriba reserva.monto o un precio derivado pasa por aquí.
 import type { UsuarioSesion } from "./auth";
+import { esAdmin } from "./roles";
 import { r2, resumenPagos } from "./pagos";
 
 /** Con la reserva pagada por completo, estos campos solo los cambia un admin y con motivo. */
@@ -80,7 +81,7 @@ export async function validarCambioPrecio(
         "No se puede cambiar la moneda de una reserva con pagos. Cancela el traslado y crea uno nuevo.",
     };
   if (!pagado_completo) return { ok: true, motivo: "" };
-  if (p.usuario.rol !== "admin")
+  if (!esAdmin(p.usuario))
     return {
       ok: false,
       status: 403,

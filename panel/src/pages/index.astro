@@ -301,6 +301,7 @@ import AppLayout from "../layouts/AppLayout.astro";
 
 <script>
   import { API_URL } from "../lib/api";
+  import { esAdmin } from "../lib/roles";
   import {
     VEHICULO_LABELS,
     ESTADO_LABELS,
@@ -724,7 +725,7 @@ import AppLayout from "../layouts/AppLayout.astro";
 
   document.addEventListener("auth-ready", (e) => {
     const u = (e as CustomEvent).detail.usuario;
-    if (u.rol === "admin" || (u.permisos ?? []).includes("pagos.ver"))
+    if (esAdmin(u) || (u.permisos ?? []).includes("pagos.ver"))
       cargarStripe();
   });
   document.addEventListener("auth-ready", cargar);

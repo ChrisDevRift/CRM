@@ -3,6 +3,7 @@
 // deciden qué comandos puede usar; en grupos, el perfil del grupo decide qué datos se muestran.
 import type { Bindings } from "../types";
 import { tienePermiso, type UsuarioSesion } from "./auth";
+import { esAdmin, type Rol } from "./roles";
 import { TODOS_LOS_PERMISOS, esPermisoValido, type Permiso } from "./permisos";
 import { enviarTelegram, escHtml, partir } from "./telegram";
 import { SEP, dineroTg, fechaTg, lugar, rutaTg } from "./telegram-formato";
@@ -134,7 +135,7 @@ async function usuarioDeChat(
       id: number;
       nombre: string;
       email: string;
-      rol: string;
+      rol: Rol;
       debe_cambiar_password: number;
       permisos: string | null;
     }>();
@@ -146,7 +147,7 @@ async function usuarioDeChat(
     rol: f.rol,
     debeCambiarPassword: f.debe_cambiar_password === 1,
     permisos:
-      f.rol === "admin"
+      esAdmin(f)
         ? [...TODOS_LOS_PERMISOS]
         : (f.permisos ?? "").split(",").filter(esPermisoValido),
   } as UsuarioSesion;
@@ -660,7 +661,7 @@ function ayuda(u: UsuarioSesion, perfil: "privado" | PerfilGrupo): string {
     );
   if (perfil === "privado")
     L.push("", "⚙️ <b>Tu cuenta</b>", "/desvincular · desconectar este Telegram");
-  if (perfil !== "privado" && u.rol === "admin") {
+  if (perfil !== "privado" && esAdmin(u)) {
     L.push(
       "",
       "⚙️ <b>Administrar el grupo</b>",
@@ -709,9 +710,9 @@ export async function manejarMensaje(
 
   let perfil: "privado" | PerfilGrupo = "privado";
   if (grupo) {
-    const esAdmin = !!u && u.rol === "admin" && !u.debeCambiarPassword;
+    const puedeAdministrar = esAdmin(u) && !u!.debeCambiarPassword;
     if (cmd === "/autorizar_grupo") {
-      if (esAdmin) await autorizarGrupo(env, msg, u!, arg, responder);
+      if (puedeAdministrar) await autorizarGrupo(env, msg, u!, arg, responder);
       return; // si no es el administrador, silencio
     }
     const g = await env.DB.prepare(
@@ -720,7 +721,7 @@ export async function manejarMensaje(
       .bind(chatId)
       .first<{ perfil: PerfilGrupo }>();
     if (!g) {
-      if (esAdmin) {
+      if (puedeAdministrar) {
         await responder(
           "⛔ <b>Este grupo no está autorizado</b>\n\nUsa uno de estos comandos:\n<code>/autorizar_grupo administracion</code>\n<code>/autorizar_grupo operacion</code>",
         );
@@ -738,7 +739,7 @@ export async function manejarMensaje(
     if (
       ["/asignar", "/desasignar", "/temas", "/desautorizar_grupo"].includes(cmd)
     ) {
-      if (esAdmin)
+      if (puedeAdministrar)
         await comandoGrupo(env, msg, u, cmd, arg, g.perfil, hilo, responder);
       else await responder("⛔ Solo el administrador del CRM puede hacer eso.");
       return;

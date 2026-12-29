@@ -8,6 +8,7 @@
 -- Requiere las migraciones hasta la 0028 (tabla reembolso).
 -- Los triggers trg_reserva_grupo y trg_pago_grupo solo actúan al insertar: aquí no se disparan.
 -- El orden va de las tablas hijas a las padres para respetar las claves foráneas.
+-- Las secciones 1 a 6 deben coincidir con src/lib/tablas-operativas.ts: compruébalo con `npm run verificar-reset`.
 
 -- ── 1. Avisos ───────────────────────────────────────────────────────────────
 DELETE FROM telegram_alerta;

@@ -2,6 +2,7 @@
 import { Hono } from "hono";
 import type { Bindings } from "../types";
 import { requireAuth, type UsuarioSesion } from "../lib/auth";
+import { esAdmin } from "../lib/roles";
 import { requireServiceToken } from "../lib/service-auth";
 import { decodificarCodigo } from "../lib/codigo";
 import {
@@ -621,7 +622,7 @@ reservasRoutes.get("/:id", requireAuth("reservas.ver"), async (c) => {
     hermanos,
     cobrado,
     pagado_completo,
-    puede_editar_precio: !pagado_completo || c.get("usuario").rol === "admin",
+    puede_editar_precio: !pagado_completo || esAdmin(c.get("usuario")),
     puede_cambiar_moneda: !tiene_pagos,
   });
 });

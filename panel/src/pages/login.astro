@@ -158,7 +158,9 @@ import Layout from "../layouts/Layout.astro";
             ? "Correo o contraseña incorrectos."
             : res.status === 429
               ? (data.error ?? "Demasiados intentos. Espera unos minutos.")
-              : `El servidor respondió con un error (${res.status}). Intenta de nuevo en un momento.`;
+              : data.codigo === "provisional_vencida"
+                ? data.error
+                : `El servidor respondió con un error (${res.status}). Intenta de nuevo en un momento.`;
         errorEl.hidden = false;
         button.disabled = false;
         return;

@@ -1,6 +1,6 @@
 // api/src/lib/permisos.ts
-// Catálogo de permisos. El admin los tiene todos sin necesidad de filas en usuario_permiso.
-// Los permisos de gestión de usuarios NO están aquí: solo el admin puede gestionarlos.
+// Catálogo de permisos. Superadmin y admin los tienen todos sin necesidad de filas en usuario_permiso.
+// Los permisos de gestión de usuarios NO están aquí: solo los administradores pueden gestionarlos.
 
 export const MODULOS = [
   {
@@ -121,3 +121,13 @@ export const PLANTILLAS: Record<
     permisos: ["reservas.ver", "clientes.ver", "cupones.ver", "productos.ver"],
   },
 };
+
+/** Nombre de la plantilla que coincide exactamente con estos permisos, o null si son a medida. */
+export function plantillaDe(permisos: string[]): string | null {
+  const clave = (l: readonly string[]) => [...l].sort().join(",");
+  const buscada = clave(permisos);
+  return (
+    Object.values(PLANTILLAS).find((p) => clave(p.permisos) === buscada)
+      ?.nombre ?? null
+  );
+}

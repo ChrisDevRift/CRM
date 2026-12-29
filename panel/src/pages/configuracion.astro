@@ -210,6 +210,7 @@ import AppLayout from "../layouts/AppLayout.astro";
     defecto: string;
     personalizado: boolean;
     editable: boolean;
+    solo_superadmin: boolean;
     actualizado: { fecha: string; por: string | null } | null;
   };
   type Cat = { id: string; nombre: string; ayuda: string; items: Item[] };
@@ -418,7 +419,9 @@ import AppLayout from "../layouts/AppLayout.astro";
         it.actualizado
           ? `Modificado el ${fechaLocal(it.actualizado.fecha)}${it.actualizado.por ? " por " + it.actualizado.por : ""}`
           : null,
-        it.editable ? null : "Solo el administrador puede cambiarlo.",
+        it.editable
+          ? null
+          : `Solo el ${it.solo_superadmin ? "superadministrador" : "administrador"} puede cambiarlo.`,
       ]
         .filter(Boolean)
         .join(" · ");

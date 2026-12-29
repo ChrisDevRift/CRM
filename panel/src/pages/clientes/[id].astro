@@ -458,6 +458,7 @@ const { id } = Astro.params;
 
 <script>
   import { API_URL } from "../../lib/api";
+  import { esAdmin } from "../../lib/roles";
   import {
     ESTADO_LABELS,
     TIPO_VIAJE_LABELS,
@@ -484,7 +485,7 @@ const { id } = Astro.params;
   let usuario: { rol: string; permisos?: string[] } | null = null;
   const puede = (p: string) =>
     !!usuario &&
-    (usuario.rol === "admin" || (usuario.permisos ?? []).includes(p));
+    (esAdmin(usuario) || (usuario.permisos ?? []).includes(p));
 
   const cuando = (s: string) =>
     new Date(s.replace(" ", "T") + "Z").toLocaleString("es-MX", {

@@ -118,6 +118,14 @@ const enlaces = [
     icono:
       '<path d="M12 3l2.6 5.3 5.9.9-4.3 4.1 1 5.8L12 16.3 6.8 19.1l1-5.8L3.5 9.2l5.9-.9z"/>',
   },
+  {
+    href: "/mantenimiento",
+    label: "Mantenimiento",
+    exacto: false,
+    soloSuperadmin: true,
+    icono:
+      '<path d="M14.7 6.3a4 4 0 0 0-5.4 5.2L3 17.8 6.2 21l6.3-6.3a4 4 0 0 0 5.2-5.4l-2.6 2.6-2.4-.6-.6-2.4z"/>',
+  },
 ];
 const activo = (e: (typeof enlaces)[number]) =>
   e.exacto ? ruta === e.href : ruta.startsWith(e.href);
@@ -129,6 +137,7 @@ const SECUNDARIOS = [
   "/configuracion",
   "/notificaciones",
   "/comentarios",
+  "/mantenimiento",
 ];
 const principales = enlaces.filter((e) => !SECUNDARIOS.includes(e.href));
 ---
@@ -180,6 +189,7 @@ const principales = enlaces.filter((e) => !SECUNDARIOS.includes(e.href));
             href={e.href}
             data-permiso={e.permiso}
             data-solo-admin={e.soloAdmin ? "1" : undefined}
+            data-solo-superadmin={e.soloSuperadmin ? "1" : undefined}
             aria-current={activo(e) ? "page" : undefined}
           >
             <svg
@@ -1038,6 +1048,7 @@ const principales = enlaces.filter((e) => !SECUNDARIOS.includes(e.href));
 <script is:inline src="/scripts/panel-pickers.js"></script>
 <script>
   import { API_URL } from "../lib/api";
+  import { esAdmin } from "../lib/roles";
 
   const raiz = document.documentElement;
   const app = document.querySelector<HTMLDivElement>("#app")!;
@@ -1103,7 +1114,8 @@ const principales = enlaces.filter((e) => !SECUNDARIOS.includes(e.href));
       }
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
 
-      const { usuario } = await res.json();
+      const sesion = await res.json(); // { usuario, es_superadmin, admins_actuales, admins_max }
+      const { usuario } = sesion;
       // Contraseña provisional: solo se puede entrar a "Mi cuenta" hasta cambiarla.
       if (
         usuario.debeCambiarPassword &&
@@ -1118,15 +1130,22 @@ const principales = enlaces.filter((e) => !SECUNDARIOS.includes(e.href));
       document.querySelectorAll<HTMLElement>("[data-permiso]").forEach((el) => {
         const requeridos = el.dataset.permiso!.split(",");
         if (
-          usuario.rol !== "admin" &&
+          !esAdmin(usuario) &&
           !requeridos.some((p) => permisos.includes(p))
         ) {
           el.style.display = "none";
         }
       });
-      if (usuario.rol !== "admin") {
+      if (!esAdmin(usuario)) {
         document
           .querySelectorAll<HTMLElement>("[data-solo-admin]")
+          .forEach((el) => {
+            el.style.display = "none";
+          });
+      }
+      if (!sesion.es_superadmin) {
+        document
+          .querySelectorAll<HTMLElement>("[data-solo-superadmin]")
           .forEach((el) => {
             el.style.display = "none";
           });
@@ -1137,7 +1156,7 @@ const principales = enlaces.filter((e) => !SECUNDARIOS.includes(e.href));
       // Las páginas hijas esperan esto antes de pedir sus propios datos.
       await paginaLista;
       document.dispatchEvent(
-        new CustomEvent("auth-ready", { detail: { usuario } }),
+        new CustomEvent("auth-ready", { detail: sesion }),
       );
     } catch {
       cargando.hidden = true;

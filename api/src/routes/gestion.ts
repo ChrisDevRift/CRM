@@ -3,6 +3,7 @@ import { Hono } from "hono";
 import type { Bindings } from "../types";
 import { generarCodigoManual } from "../lib/codigo";
 import { requireAuth, tienePermiso, type UsuarioSesion } from "../lib/auth";
+import { esAdmin } from "../lib/roles";
 import { sincronizarSolicitudComentario } from "../lib/comentarios";
 import { normalizarHora } from "../lib/normalizacion";
 import { normalizarTelefono } from "../lib/telefono";
@@ -675,7 +676,7 @@ gestionRoutes.post("/:id/accion", requireAuth("reservas.ver"), async (c) => {
   const u = c.get("usuario");
   if (!tienePermiso(u, def.permiso))
     return c.json({ error: "No tienes permiso para esta acción" }, 403);
-  if (accion === "reabrir" && u.rol !== "admin")
+  if (accion === "reabrir" && !esAdmin(u))
     return c.json(
       { error: "Solo un administrador puede reabrir una reserva completada" },
       403,
@@ -750,7 +751,7 @@ gestionRoutes.post("/:id/accion", requireAuth("reservas.ver"), async (c) => {
         ? 2
         : 1;
     const faltan = Number(r.vehiculos ?? 1) * tramos - Number(f?.listos ?? 0);
-    const admin = u.rol === "admin";
+    const admin = esAdmin(u);
     if (faltan > 0 && !(admin && body.forzar === true))
       return c.json(
         {
@@ -787,7 +788,7 @@ gestionRoutes.post("/:id/accion", requireAuth("reservas.ver"), async (c) => {
       return c.json({ error: "reembolso: valor inválido" }, 400);
     alcanceTodos = String(body.alcance ?? "tramo") === "todos";
     if (reembolso !== "no" && body.reembolso_via === "stripe") {
-      if (u.rol !== "admin")
+      if (!esAdmin(u))
         return c.json(
           {
             error:
@@ -835,7 +836,7 @@ gestionRoutes.post("/:id/accion", requireAuth("reservas.ver"), async (c) => {
       } else {
         const manual = String(body.reembolso_monto ?? "").trim();
         if (manual !== "") {
-          if (u.rol !== "admin")
+          if (!esAdmin(u))
             return c.json(
               {
                 error:
@@ -879,7 +880,7 @@ gestionRoutes.post("/:id/accion", requireAuth("reservas.ver"), async (c) => {
               {
                 error: sinPolitica
                   ? `Faltan menos de ${horasMin} h para el servicio: por política no corresponde reembolso.${
-                      u.rol === "admin"
+                      esAdmin(u)
                         ? " Puedes indicar un monto a mano."
                         : " Un administrador puede indicar un monto."
                     }`

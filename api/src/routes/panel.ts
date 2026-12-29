@@ -2,6 +2,7 @@
 import { Hono } from "hono";
 import type { Bindings } from "../types";
 import { requireAuth, type UsuarioSesion } from "../lib/auth";
+import { esAdmin } from "../lib/roles";
 import { sqlMontoUsd } from "../lib/moneda";
 import { cfgBool } from "../lib/config";
 
@@ -229,7 +230,7 @@ async function calcular(db: D1Database, periodo: Periodo, hoy: string) {
 panelRoutes.get("/resumen", requireAuth("reservas.ver"), async (c) => {
   const u = c.get("usuario") as any;
   const tiene = (p: string) =>
-    u.rol === "admin" || ((u.permisos ?? []) as string[]).includes(p);
+    esAdmin(u) || ((u.permisos ?? []) as string[]).includes(p);
 
   const pedido = c.req.query("periodo") ?? "mes";
   const periodo: Periodo = (PERIODOS as readonly string[]).includes(pedido)

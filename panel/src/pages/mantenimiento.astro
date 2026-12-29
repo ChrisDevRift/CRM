@@ -1,0 +1,446 @@
+---
+// panel/src/pages/mantenimiento.astro
+// Solo superadministrador: la API lo exige y esta página manda a los demás al inicio.
+import AppLayout from "../layouts/AppLayout.astro";
+
+const CMD_RESPALDO = `cd C:\\Users\\chris\\Desktop\\LuxuryTransfersRiviera\\Luxury-CRM\\api
+$carpeta = "$env:USERPROFILE\\Respaldos-CRM"
+New-Item -ItemType Directory -Force $carpeta | Out-Null
+npx wrangler d1 export crm-db --remote --output="$carpeta\\crm-db-$(Get-Date -Format 'yyyyMMdd-HHmmss').sql"`;
+const CMD_MARCADOR = "npx wrangler d1 time-travel info crm-db";
+const CMD_VOLVER =
+  "npx wrangler d1 time-travel restore crm-db --bookmark=PEGA_AQUI_EL_MARCADOR";
+---
+
+<AppLayout title="Mantenimiento">
+  <div id="mt" hidden>
+    <h1>Mantenimiento</h1>
+    <p class="muted">Herramientas del superadministrador.</p>
+    <p id="mt-msg" class="muted">Cargando…</p>
+
+    <div id="mt-tarjetas" hidden>
+      <section class="card" id="mt-estado">
+        <h2>Estado</h2>
+        <p class="muted">
+          Modo actual: <strong id="mt-modo" class="modo"></strong>
+        </p>
+        <div id="mt-conteos" class="conteos"></div>
+      </section>
+
+      <section class="card" id="mt-limpiar">
+        <h2>Limpiar datos de prueba</h2>
+        <p class="muted">
+          Borra reservas, pagos, reembolsos, clientes, comentarios, avisos,
+          choferes y unidades. Conserva usuarios, actividad, catálogos y
+          configuración. No cancela ni devuelve cobros en Stripe.
+        </p>
+        <p class="muted">
+          <strong>Haz un respaldo antes</strong> (última tarjeta): esta acción no
+          se puede deshacer desde el panel.
+        </p>
+        <p id="mt-bloqueo" class="nota" hidden>
+          El sistema está en modo producción: la limpieza está bloqueada para
+          proteger los datos reales.
+        </p>
+        <button type="button" id="mt-abrir-limpiar" class="peligro"
+          >Limpiar datos de prueba…</button
+        >
+      </section>
+
+      <section class="card" id="mt-produccion">
+        <h2>Pasar a producción</h2>
+        <p id="mt-prod-aviso" class="muted">
+          Hazlo cuando el CRM empiece a operar con reservas reales. <strong
+            >Cierra la limpieza de datos</strong
+          > y no se puede revertir desde el panel.
+        </p>
+        <button type="button" id="mt-abrir-produccion" class="sec"
+          >Pasar a producción…</button
+        >
+      </section>
+
+      <section class="card">
+        <h2>Respaldos</h2>
+        <p class="muted">
+          Hazlos <strong>antes de limpiar</strong>, desde PowerShell en tu
+          computadora. El CRM no puede crearlos por ti: así no guarda ninguna
+          clave de Cloudflare.
+        </p>
+        <p class="paso">1. Exporta la base completa, fuera del repositorio:</p>
+        <pre>{CMD_RESPALDO}</pre>
+        <p class="paso">
+          2. Anota el marcador de Time Travel, la forma más rápida de volver
+          atrás:
+        </p>
+        <pre>{CMD_MARCADOR}</pre>
+        <p class="paso">
+          Para volver a ese momento (se pierde todo lo registrado después):
+        </p>
+        <pre>{CMD_VOLVER}</pre>
+        <p class="nota">
+          Los pasos completos están en api/scripts/LEEME-reset.md.
+        </p>
+      </section>
+    </div>
+  </div>
+
+  <dialog id="mt-dlg" aria-labelledby="mt-dlg-titulo">
+    <form id="mt-form">
+      <h2 id="mt-dlg-titulo"></h2>
+      <p id="mt-dlg-texto" class="muted"></p>
+      <div id="mt-dlg-conteos" class="conteos" hidden></div>
+      <label class="campo">
+        <span>Tu contraseña actual</span>
+        <input
+          id="mt-password"
+          type="password"
+          autocomplete="current-password"
+          required
+        />
+      </label>
+      <label class="campo">
+        <span>Escribe exactamente: <strong id="mt-dlg-frase"></strong></span>
+        <input
+          id="mt-frase"
+          type="text"
+          autocomplete="off"
+          autocapitalize="characters"
+          spellcheck="false"
+          required
+        />
+      </label>
+      <p id="mt-dlg-error" class="error" role="alert" hidden></p>
+      <div class="acciones">
+        <button type="button" id="mt-cancelar" class="sec">Cancelar</button>
+        <button type="submit" id="mt-confirmar" class="peligro" disabled
+        ></button>
+      </div>
+    </form>
+  </dialog>
+</AppLayout>
+
+<style>
+  h1 {
+    font-size: 1.5rem;
+    font-weight: 600;
+    margin: 0 0 8px;
+  }
+  h2 {
+    font-size: 1rem;
+    font-weight: 600;
+    margin: 0 0 6px;
+  }
+  .muted {
+    color: var(--text-muted);
+    font-size: 0.9rem;
+    margin: 0 0 14px;
+  }
+  .muted strong {
+    color: var(--text);
+  }
+  .card {
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: 18px 20px;
+    margin: 20px 0;
+    max-width: 760px;
+  }
+  .modo {
+    border: 1px solid var(--accent);
+    border-radius: 999px;
+    padding: 2px 10px;
+    font-size: 0.82rem;
+  }
+  .conteos {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(200px, 1fr));
+    gap: 0 24px;
+    font-size: 0.88rem;
+  }
+  .conteos :global(div) {
+    display: flex;
+    justify-content: space-between;
+    padding: 6px 0;
+    border-top: 1px solid var(--border);
+  }
+  .nota {
+    color: var(--text-muted);
+    font-size: 0.85rem;
+    border-left: 3px solid var(--accent);
+    padding-left: 10px;
+  }
+  .paso {
+    font-size: 0.88rem;
+    margin: 14px 0 6px;
+  }
+  pre {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: 10px 12px;
+    margin: 0;
+    font-size: 0.78rem;
+    overflow-x: auto;
+    user-select: all;
+  }
+  .sec,
+  .peligro {
+    background: transparent;
+    border: 1px solid var(--border);
+    color: var(--text);
+    border-radius: var(--radius);
+    padding: 9px 18px;
+    font-size: 0.9rem;
+    cursor: pointer;
+  }
+  .sec:hover {
+    border-color: var(--accent);
+    color: var(--accent);
+  }
+  .peligro {
+    border-color: var(--error);
+    color: var(--error);
+  }
+  .sec:disabled,
+  .peligro:disabled {
+    opacity: 0.5;
+    cursor: default;
+  }
+  dialog {
+    background: var(--surface);
+    color: var(--text);
+    border: 1px solid var(--border);
+    border-radius: calc(var(--radius) * 2);
+    padding: 22px 24px;
+    width: min(560px, calc(100vw - 32px));
+  }
+  dialog::backdrop {
+    background: rgba(0, 0, 0, 0.45);
+  }
+  .campo {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    margin-top: 14px;
+  }
+  .campo span {
+    font-size: 0.85rem;
+    color: var(--text-muted);
+  }
+  .campo strong {
+    color: var(--text);
+  }
+  .campo input {
+    background: transparent;
+    border: 1px solid var(--border);
+    color: var(--text);
+    border-radius: var(--radius);
+    padding: 8px 10px;
+    font-family: var(--font-body);
+    font-size: 0.9rem;
+  }
+  .error {
+    color: var(--error);
+    font-size: 0.9rem;
+    margin: 14px 0 0;
+  }
+  .acciones {
+    display: flex;
+    justify-content: flex-end;
+    gap: 10px;
+    margin-top: 20px;
+  }
+</style>
+
+<script>
+  import { API_URL } from "../lib/api";
+  import { confirmarGuardado } from "../lib/aviso";
+
+  const ETIQUETAS: Record<string, string> = {
+    reserva: "Reservas",
+    reserva_grupo: "Grupos de reservas",
+    reserva_evento: "Historial de reservas",
+    reserva_item: "Consumibles",
+    asignacion: "Asignaciones",
+    pago: "Pagos",
+    reembolso: "Reembolsos",
+    cliente: "Clientes",
+    cliente_correo: "Correos de clientes",
+    cliente_telefono: "Teléfonos de clientes",
+    cliente_evento: "Historial de clientes",
+    comentario: "Comentarios",
+    notificacion: "Correos en cola y enviados",
+    log_notificacion: "Registro de correos",
+    telegram_alerta: "Alertas de Telegram",
+    movimiento_inventario: "Movimientos de inventario",
+    chofer: "Choferes",
+    unidad: "Unidades",
+  };
+  type Fila = { tabla: string; filas: number };
+
+  const el = <T extends HTMLElement = HTMLElement>(s: string) =>
+    document.querySelector<T>(s)!;
+  const dlg = el<HTMLDialogElement>("#mt-dlg");
+  const password = el<HTMLInputElement>("#mt-password");
+  const frase = el<HTMLInputElement>("#mt-frase");
+  const confirmar = el<HTMLButtonElement>("#mt-confirmar");
+  const errorEl = el("#mt-dlg-error");
+
+  async function llamar(ruta: string, cuerpo?: unknown) {
+    const res = await fetch(`${API_URL}/mantenimiento/${ruta}`, {
+      method: cuerpo ? "POST" : "GET",
+      credentials: "include",
+      headers: { "Content-Type": "application/json" },
+      body: cuerpo ? JSON.stringify(cuerpo) : undefined,
+    }).catch(() => null);
+    if (res?.status === 401) window.location.href = "/login";
+    const data = res ? await res.json().catch(() => ({})) : {};
+    return { ok: !!res?.ok, data };
+  }
+
+  function pintarConteos(donde: HTMLElement, filas: Fila[]) {
+    donde.replaceChildren(
+      ...filas.map((f) => {
+        const d = document.createElement("div");
+        const n = document.createElement("strong");
+        n.textContent = f.filas.toLocaleString("es-MX");
+        d.append(ETIQUETAS[f.tabla] ?? f.tabla, n);
+        return d;
+      }),
+    );
+  }
+
+  async function cargar() {
+    const { ok, data } = await llamar("estado");
+    if (!ok) {
+      el("#mt-msg").textContent = data.error ?? "No se pudo cargar el estado.";
+      el("#mt-msg").hidden = false;
+      return;
+    }
+    const produccion = data.modo !== "pruebas";
+    el("#mt-modo").textContent = produccion ? "Producción" : "Pruebas";
+    pintarConteos(
+      el("#mt-conteos"),
+      Object.keys(ETIQUETAS).map((tabla) => ({
+        tabla,
+        filas: data.conteos[tabla] ?? 0,
+      })),
+    );
+    el<HTMLButtonElement>("#mt-abrir-limpiar").disabled = produccion;
+    el("#mt-bloqueo").hidden = !produccion;
+    el("#mt-abrir-produccion").hidden = produccion;
+    if (produccion)
+      el("#mt-prod-aviso").textContent =
+        "El sistema ya está en modo producción. No se puede revertir desde el panel.";
+    el("#mt-msg").hidden = true;
+    el("#mt-tarjetas").hidden = false;
+  }
+
+  // ── Diálogo de confirmación, compartido por las dos acciones ──
+  type Accion = {
+    ruta: string;
+    frase: string;
+    titulo: string;
+    texto: string;
+    boton: string;
+    alTerminar: (data: any) => { titulo: string; mensaje: string };
+  };
+  let accion: Accion | null = null;
+
+  function abrir(a: Accion, filas?: Fila[]) {
+    accion = a;
+    el("#mt-dlg-titulo").textContent = a.titulo;
+    el("#mt-dlg-texto").textContent = a.texto;
+    el("#mt-dlg-frase").textContent = a.frase;
+    confirmar.textContent = a.boton;
+    el("#mt-dlg-conteos").hidden = !filas;
+    if (filas) pintarConteos(el("#mt-dlg-conteos"), filas);
+    errorEl.hidden = true;
+    password.value = "";
+    frase.value = "";
+    confirmar.disabled = true;
+    dlg.showModal();
+    password.focus();
+  }
+
+  frase.addEventListener("input", () => {
+    confirmar.disabled = frase.value !== accion?.frase;
+  });
+  el("#mt-cancelar").addEventListener("click", () => dlg.close());
+  dlg.addEventListener("close", () => {
+    password.value = "";
+  });
+
+  el("#mt-form").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    if (!accion || confirmar.disabled) return;
+    const a = accion;
+    errorEl.hidden = true;
+    confirmar.disabled = true;
+    const { ok, data } = await llamar(a.ruta, {
+      password_actual: password.value,
+      frase: frase.value,
+    });
+    if (!ok) {
+      errorEl.textContent = data.error ?? "No se pudo completar la acción.";
+      errorEl.hidden = false;
+      confirmar.disabled = frase.value !== a.frase;
+      return;
+    }
+    dlg.close();
+    await cargar();
+    await confirmarGuardado({
+      ...a.alTerminar(data),
+      volverHref: "/",
+      volverTexto: "Ir al inicio",
+      seguirTexto: "Quedarme aquí",
+    });
+  });
+
+  el("#mt-abrir-limpiar").addEventListener("click", async () => {
+    const { ok, data } = await llamar("previa");
+    if (!ok || !data.permitido) return cargar();
+    abrir(
+      {
+        ruta: "limpiar",
+        frase: "BORRAR DATOS DE PRUEBA",
+        titulo: "Limpiar datos de prueba",
+        texto: `Se borrarán ${data.total.toLocaleString("es-MX")} filas. ¿Ya hiciste el respaldo? No se puede deshacer desde el panel.`,
+        boton: "Borrar los datos",
+        alTerminar: (d) => ({
+          titulo: "Datos de prueba borrados",
+          mensaje:
+            `Se borraron ${d.total.toLocaleString("es-MX")} filas. ` +
+            (d.referencias_rotas
+              ? `Atención: quedaron ${d.referencias_rotas} referencias rotas. Revisa Actividad.`
+              : "La verificación de referencias salió bien."),
+        }),
+      },
+      data.tablas,
+    );
+  });
+
+  el("#mt-abrir-produccion").addEventListener("click", () =>
+    abrir({
+      ruta: "produccion",
+      frase: "PASAR A PRODUCCION",
+      titulo: "Pasar a producción",
+      texto:
+        "Se cerrará la limpieza de datos. Desde el panel no se puede volver al modo de pruebas. Si aún quedan datos de prueba, límpialos antes.",
+      boton: "Pasar a producción",
+      alTerminar: () => ({
+        titulo: "Sistema en producción",
+        mensaje: "La limpieza de datos quedó bloqueada.",
+      }),
+    }),
+  );
+
+  document.addEventListener("auth-ready", (e) => {
+    if (!(e as CustomEvent).detail.es_superadmin) {
+      window.location.replace("/");
+      return;
+    }
+    el("#mt").hidden = false;
+    cargar();
+  });
+</script>

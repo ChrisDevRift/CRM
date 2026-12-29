@@ -3,6 +3,7 @@
 import { Hono } from "hono";
 import type { Bindings } from "../types";
 import { requireAuth, tienePermiso, type UsuarioSesion } from "../lib/auth";
+import { esAdmin } from "../lib/roles";
 import { registrarActividad } from "../lib/actividad";
 import { cfgNum } from "../lib/config";
 import {
@@ -235,7 +236,7 @@ pagosRoutes.post(
   requireAuth("pagos.registrar"),
   async (c) => {
     const u = c.get("usuario");
-    if (u.rol !== "admin")
+    if (!esAdmin(u))
       return c.json(
         { error: "Solo un administrador puede anular un cobro" },
         403,

@@ -46,6 +46,7 @@ import AppLayout from "../../layouts/AppLayout.astro";
 
 <script>
   import { API_URL } from "../../lib/api";
+  import { esAdmin } from "../../lib/roles";
 
   type Item = {
     id: number; nombre: string; telefono?: string | null; placas?: string | null;
@@ -74,7 +75,7 @@ import AppLayout from "../../layouts/AppLayout.astro";
   const el = (s: string) => document.querySelector<HTMLElement>(s)!;
   let usuario: { rol: string; permisos?: string[] } | null = null;
   const puedeEditar = () =>
-    !!usuario && (usuario.rol === "admin" || (usuario.permisos ?? []).includes("reservas.editar"));
+    !!usuario && (esAdmin(usuario) || (usuario.permisos ?? []).includes("reservas.editar"));
   let vehiculos: { id: string; label: string }[] = [];
 
   function fila(tipo: Tipo, it: Item | null): HTMLElement {

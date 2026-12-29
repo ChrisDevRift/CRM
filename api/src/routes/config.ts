@@ -2,6 +2,7 @@
 import { Hono } from "hono";
 import type { Bindings } from "../types";
 import { requireAuth, tienePermiso, type UsuarioSesion } from "../lib/auth";
+import { esAdmin, esSuperadmin } from "../lib/roles";
 import {
   CATEGORIAS,
   DEFINICIONES,
@@ -21,10 +22,11 @@ import { enviarResend, remitente } from "../lib/notificaciones";
 type Env = { Bindings: Bindings; Variables: { usuario: UsuarioSesion } };
 export const configRoutes = new Hono<Env>();
 
-// Lo sensible (seguridad, tipo de cambio) solo lo cambia el admin; lo demás, quien tenga config.editar.
+// Lo más sensible solo lo cambia el superadmin; casi todo lo demás, los administradores; el resto, quien tenga config.editar.
 function puedeEditar(u: UsuarioSesion, d: Definicion): boolean {
+  if (d.editablePor === "superadmin") return esSuperadmin(u);
   return d.editablePor === "admin"
-    ? u.rol === "admin"
+    ? esAdmin(u)
     : tienePermiso(u, "config.editar");
 }
 // Envía un correo de prueba directo (sin pasar por la cola) para comprobar Resend y el remitente.
@@ -174,6 +176,7 @@ configRoutes.get("/", requireAuth("config.ver"), async (c) => {
         defecto: String(d.defecto),
         personalizado: !!g,
         editable: puedeEditar(u, d),
+        solo_superadmin: d.editablePor === "superadmin",
         actualizado: g ? { fecha: g.updated_at, por: g.por } : null,
       };
     }),
@@ -220,7 +223,7 @@ configRoutes.patch("/", requireAuth("config.editar"), async (c) => {
     if (!def) return c.json({ error: `Ajuste desconocido: ${clave}` }, 400);
     if (!puedeEditar(u, def)) {
       return c.json(
-        { error: `Solo el administrador puede cambiar "${def.etiqueta}"` },
+        { error: `Solo el ${def.editablePor === "superadmin" ? "superadministrador" : "administrador"} puede cambiar "${def.etiqueta}"` },
         403,
       );
     }

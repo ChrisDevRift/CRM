@@ -1041,6 +1041,7 @@ const { id } = Astro.params;
 
 <script>
   import { API_URL } from "../../lib/api";
+  import { esAdmin } from "../../lib/roles";
   import {
     ESTADO_LABELS,
     TIPO_VIAJE_LABELS,
@@ -1157,7 +1158,7 @@ const { id } = Astro.params;
     reservaActual = r;
     hermanosActual = Array.isArray(hermanos) ? hermanos : [];
     pintarAcciones();
-    el("#e-estado-caja").hidden = usuario?.rol !== "admin";
+    el("#e-estado-caja").hidden = !esAdmin(usuario);
     pintarTraslados(r, hermanosActual);
     msg.hidden = true;
     detalle.hidden = false;
@@ -1520,7 +1521,7 @@ const { id } = Astro.params;
     } else if (
       p.origen === "manual" &&
       p.estado === "confirmado" &&
-      usuario?.rol === "admin"
+      esAdmin(usuario)
     ) {
       const x = document.createElement("button");
       x.type = "button";
@@ -2138,12 +2139,12 @@ const { id } = Astro.params;
   let usuario: { rol: string; permisos?: string[] } | null = null;
   const puede = (p: string) =>
     !!usuario &&
-    (usuario.rol === "admin" || (usuario.permisos ?? []).includes(p));
+    (esAdmin(usuario) || (usuario.permisos ?? []).includes(p));
   let monedaReserva = "USD";
 
   // Reserva pagada por completo: el admin escribe un motivo para cambiar el precio (la API lo valida).
   let pagadoCompleto = false;
-  const pideMotivo = () => pagadoCompleto && usuario?.rol === "admin";
+  const pideMotivo = () => pagadoCompleto && esAdmin(usuario);
   function pintarMotivos() {
     for (const x of document.querySelectorAll<HTMLElement>("[data-motivo]"))
       x.style.display = pideMotivo() ? "" : "none";
@@ -2253,7 +2254,7 @@ const { id } = Astro.params;
     const caja = el("#acciones-botones");
     caja.replaceChildren();
     for (const a of ACCIONES_POR_ESTADO[reservaActual.estado] ?? []) {
-      if (a.soloAdmin ? usuario?.rol !== "admin" : !puede(a.permiso)) continue;
+      if (a.soloAdmin ? !esAdmin(usuario) : !puede(a.permiso)) continue;
       const b = document.createElement("button");
       b.type = "button";
       b.className = a.peligro ? "accion accion--peligro" : "accion";
@@ -2347,8 +2348,8 @@ const { id } = Astro.params;
         : null;
       // Hay algo que devolver si ese traslado tiene dinero cobrado (también con anticipo).
       if (pol && Number(pol.base) > 0.005) {
-        const esAdmin = usuario?.rol === "admin";
-        const stripe = esAdmin && Number(pol.stripe) > 0.005;
+        const admin = esAdmin(usuario);
+        const stripe = admin && Number(pol.stripe) > 0.005;
         el("#dlg-texto").textContent =
           `Cobrado de este traslado: ${formatearMonto(pol.base, r.moneda)}.` +
           (pol.aplica
@@ -2372,7 +2373,7 @@ const { id } = Astro.params;
           : "0.00";
         monto.value = sugerido;
         monto.dataset.sugerido = sugerido;
-        monto.disabled = !esAdmin; // solo el administrador puede salirse de la política
+        monto.disabled = !admin; // solo el administrador puede salirse de la política
 
         const via = campoDlg(
           stripe
@@ -2439,7 +2440,7 @@ const { id } = Astro.params;
         ) as HTMLInputElement;
         // Solo se envía si el administrador lo cambió; si no, el servidor aplica la política.
         cuerpo.reembolso_monto =
-          usuario?.rol === "admin" &&
+          esAdmin(usuario) &&
           valorDlg("dlg-alcance") !== "todos" &&
           cajaMonto.value !== (cajaMonto.dataset.sugerido ?? "")
             ? cajaMonto.value
@@ -2647,7 +2648,7 @@ const { id } = Astro.params;
       body: JSON.stringify({
         notas,
         notas_chofer: notasChofer,
-        ...(usuario?.rol === "admin" ? { estado } : {}),
+        ...(esAdmin(usuario) ? { estado } : {}),
       }),
     });
 

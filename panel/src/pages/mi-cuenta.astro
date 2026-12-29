@@ -184,6 +184,7 @@ import AppLayout from "../layouts/AppLayout.astro";
 
 <script>
   import { API_URL } from "../lib/api";
+  import { ETIQUETA_ROL } from "../lib/roles";
   import { confirmarGuardado } from "../lib/aviso";
 
   const primera =
@@ -196,7 +197,7 @@ import AppLayout from "../layouts/AppLayout.astro";
   document.addEventListener("auth-ready", (e) => {
     const { usuario } = (e as CustomEvent).detail;
     document.querySelector<HTMLElement>("#datos")!.textContent =
-      `${usuario.nombre} · ${usuario.email} · ${usuario.rol === "admin" ? "Administrador" : "Agente"}`;
+      `${usuario.nombre} · ${usuario.email} · ${ETIQUETA_ROL[usuario.rol] ?? usuario.rol}`;
     if (primera || usuario.debeCambiarPassword)
       document.querySelector<HTMLElement>("#aviso")!.hidden = false;
   });

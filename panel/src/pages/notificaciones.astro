@@ -139,6 +139,7 @@ import AppLayout from "../layouts/AppLayout.astro";
 
 <script>
   import { API_URL } from "../lib/api";
+  import { esAdmin } from "../lib/roles";
   import { confirmarGuardado } from "../lib/aviso";
 
   const EVENTOS: Record<string, string> = {
@@ -164,7 +165,7 @@ import AppLayout from "../layouts/AppLayout.astro";
   let usuario: { rol: string; permisos?: string[] } | null = null;
   const puedeGestionar = () =>
     !!usuario &&
-    (usuario.rol === "admin" ||
+    (esAdmin(usuario) ||
       (usuario.permisos ?? []).includes("notificaciones.gestionar"));
 
   const cuando = (s: string | null) =>

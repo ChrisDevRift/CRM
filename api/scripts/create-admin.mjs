@@ -1,12 +1,13 @@
 #!/usr/bin/env node
 //api/scripts/create-admin.mjs
-// Crea el administrador del CRM, o recupera su acceso si el correo ya existe.
+// Crea al SUPERADMINISTRADOR del CRM, o recupera su acceso si ya existe con ese correo. No toca otros roles:
+// a los demás los crea y restablece el superadministrador desde el panel. Requiere la migración 0030.
 //
 // Uso (desde api/):   node scripts/create-admin.mjs
 //
 // Pide nombre y correo, genera una contraseña aleatoria y la muestra UNA sola vez en la consola.
 // La contraseña nunca se escribe en un archivo; al SQL solo va su hash. Es provisional: el CRM
-// obliga a cambiarla en el primer acceso.
+// obliga a cambiarla en el primer acceso y vence a los 3 días.
 //
 // El script solo escribe scripts/salida/crear-admin.sql (carpeta ignorada por git); no toca D1.
 
@@ -53,10 +54,17 @@ const hash = await hashPassword(password);
 const esc = (s) => s.replace(/'/g, "''");
 
 const sql = `-- Contiene el hash de una contraseña: borra este archivo después de aplicarlo.
-INSERT INTO usuario (nombre, email, password_hash, rol, activo, debe_cambiar_password)
-VALUES ('${esc(nombre)}', '${esc(correo)}', '${hash}', 'admin', 1, 1)
+INSERT INTO usuario (nombre, email, password_hash, rol, activo, debe_cambiar_password, password_expira_at)
+VALUES ('${esc(nombre)}', '${esc(correo)}', '${hash}', 'superadmin', 1, 1, datetime('now', '+3 days'))
 ON CONFLICT(email) DO UPDATE SET nombre = excluded.nombre, password_hash = excluded.password_hash,
-  rol = excluded.rol, activo = 1, debe_cambiar_password = 1;
+  activo = 1, debe_cambiar_password = 1, password_expira_at = excluded.password_expira_at
+  WHERE usuario.rol = 'superadmin';
+
+-- Si ese correo es de un admin o de un agente, se detiene aquí con el error
+-- "NOT NULL constraint failed: usuario_permiso.usuario_id" y no se cambia nada.
+INSERT INTO usuario_permiso (usuario_id, permiso)
+SELECT NULL, 'ese correo no es del superadministrador'
+WHERE NOT EXISTS (SELECT 1 FROM usuario WHERE email = '${esc(correo)}' AND rol = 'superadmin');
 
 -- Si el usuario ya existía, se cierran todas sus sesiones.
 DELETE FROM sesion WHERE usuario_id = (SELECT id FROM usuario WHERE email = '${esc(correo)}');
@@ -67,8 +75,8 @@ mkdirSync(carpeta, { recursive: true });
 writeFileSync(new URL('crear-admin.sql', carpeta), sql, 'utf-8');
 
 const archivo = 'scripts/salida/crear-admin.sql';
-console.log(`\nSe creó ${archivo} para ${correo} (admin).`);
-console.log('\nContraseña provisional (no se volverá a mostrar; guárdala en tu gestor de contraseñas):\n');
+console.log(`\nSe creó ${archivo} para ${correo} (superadministrador).`);
+console.log('\nContraseña provisional (vence en 3 días y no se volverá a mostrar; guárdala en tu gestor de contraseñas):\n');
 console.log(`  ${password}\n`);
 console.log('Aplica el archivo desde api/ y bórralo después:\n');
 console.log(`  Local:       npx wrangler d1 execute crm-db --local --file=${archivo}`);

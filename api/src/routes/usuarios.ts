@@ -1,20 +1,20 @@
 // api/src/routes/usuarios.ts
-// Gestión de usuarios: SOLO el administrador. El admin es único (índice en la base) y no se
-// puede desactivar, degradar ni eliminar desde aquí.
+// Gestión de usuarios. Un admin gestiona agentes; a los admins solo los gestiona el superadmin, que es
+// único (índice en la base) y no se puede desactivar, degradar ni eliminar, ni siquiera por él mismo.
 import { Hono } from 'hono';
 import type { Bindings } from '../types';
 import { requireAdmin, type UsuarioSesion } from '../lib/auth';
 import { hashPassword } from '../lib/crypto';
-import { MODULOS, PLANTILLAS, esPermisoValido, type Permiso } from '../lib/permisos';
-import { errorPassword } from '../lib/password';
+import { MODULOS, PLANTILLAS, esPermisoValido, plantillaDe, type Permiso } from '../lib/permisos';
+import { errorPassword, errorPasswordActual, passwordMin, VIGENCIA_PROVISIONAL } from '../lib/password';
+import { SQL_TOTAL_ADMINS, contarAdmins, esAdmin, esSuperadmin, maxAdmins, type Rol } from '../lib/roles';
+import { EMAIL_RE } from '../lib/config';
 import { registrarActividad } from '../lib/actividad';
 
 export const usuariosRoutes = new Hono<{
   Bindings: Bindings;
   Variables: { usuario: UsuarioSesion };
 }>();
-
-const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
 
 function leerPermisos(raw: unknown): Permiso[] | string {
   if (!Array.isArray(raw)) return 'permisos: debe ser una lista';
@@ -30,9 +30,10 @@ type UsuarioFila = {
   id: number;
   nombre: string;
   email: string;
-  rol: 'admin' | 'agente';
+  rol: Rol;
   activo: number;
   debe_cambiar_password: number;
+  password_expira_at: string | null;
   ultimo_acceso: string | null;
   created_at: string;
 };
@@ -40,7 +41,7 @@ type UsuarioFila = {
 async function cargarUsuario(db: D1Database, id: number) {
   const u = await db
     .prepare(
-      'SELECT id, nombre, email, rol, activo, debe_cambiar_password, ultimo_acceso, created_at FROM usuario WHERE id = ?',
+      'SELECT id, nombre, email, rol, activo, debe_cambiar_password, password_expira_at, ultimo_acceso, created_at FROM usuario WHERE id = ?',
     )
     .bind(id)
     .first<UsuarioFila>();
@@ -52,8 +53,30 @@ async function cargarUsuario(db: D1Database, id: number) {
   return { ...u, permisos: results.map((r) => r.permiso) };
 }
 
+/** Un admin solo gestiona agentes; el superadmin, a todos. */
+const puedeGestionar = (yo: UsuarioSesion, otro: { rol: Rol }) => esSuperadmin(yo) || !esAdmin(otro);
+const ERROR_GESTION = 'Solo el superadministrador puede gestionar a un administrador';
+const errorTope = (n: number) => `Ya existen ${n} administradores`;
+
+/** Da de alta o asciende a un admin: solo el superadmin, con lugar disponible y con su contraseña. null = puede. */
+async function errorNuevoAdmin(
+  db: D1Database,
+  yo: UsuarioSesion,
+  passwordActual: unknown,
+): Promise<{ status: 400 | 403 | 409 | 429; error: string; espera?: number } | null> {
+  if (!esSuperadmin(yo)) return { status: 403, error: 'Solo el superadministrador puede nombrar administradores' };
+  const n = await contarAdmins(db);
+  if (n >= maxAdmins()) return { status: 409, error: errorTope(n) };
+  if (typeof passwordActual !== 'string' || !passwordActual) {
+    return { status: 400, error: 'Escribe tu contraseña actual para nombrar a un administrador' };
+  }
+  return errorPasswordActual(db, yo.id, passwordActual);
+}
+
 // ── Catálogo para el formulario del panel ─────────────────────────────────
-usuariosRoutes.get('/catalogo', requireAdmin(), (c) => c.json({ modulos: MODULOS, plantillas: PLANTILLAS }));
+usuariosRoutes.get('/catalogo', requireAdmin(), (c) =>
+  c.json({ modulos: MODULOS, plantillas: PLANTILLAS, password_min: passwordMin() }),
+);
 
 // ── Auditoría (Fase 1.5) ──────────────────────────────────────────────────
 usuariosRoutes.get('/actividad', requireAdmin(), async (c) => {
@@ -88,11 +111,22 @@ usuariosRoutes.get('/actividad', requireAdmin(), async (c) => {
 usuariosRoutes.get('/', requireAdmin(), async (c) => {
   const { results } = await c.env.DB.prepare(
     `SELECT u.id, u.nombre, u.email, u.rol, u.activo, u.debe_cambiar_password, u.ultimo_acceso, u.created_at,
-            (SELECT COUNT(*) FROM usuario_permiso p WHERE p.usuario_id = u.id) AS permisos
+            (SELECT GROUP_CONCAT(permiso) FROM usuario_permiso p WHERE p.usuario_id = u.id) AS permisos
      FROM usuario u
-     ORDER BY (u.rol = 'admin') DESC, u.activo DESC, u.nombre`,
-  ).all();
-  return c.json({ usuarios: results });
+     ORDER BY CASE u.rol WHEN 'superadmin' THEN 0 WHEN 'admin' THEN 1 ELSE 2 END, u.activo DESC, u.nombre`,
+  ).all<{ rol: Rol; permisos: string | null }>();
+  const yo = c.get('usuario');
+  return c.json({
+    usuarios: results.map((u) => {
+      const permisos = u.permisos ? u.permisos.split(',') : [];
+      return {
+        ...u,
+        permisos: permisos.length,
+        plantilla: esAdmin(u) ? null : plantillaDe(permisos),
+        puede_gestionar: puedeGestionar(yo, u),
+      };
+    }),
+  });
 });
 
 // ── Ficha ─────────────────────────────────────────────────────────────────
@@ -101,13 +135,21 @@ usuariosRoutes.get('/:id', requireAdmin(), async (c) => {
   if (!Number.isFinite(id)) return c.json({ error: 'id inválido' }, 400);
   const u = await cargarUsuario(c.env.DB, id);
   if (!u) return c.json({ error: 'No encontrado' }, 404);
-  return c.json({ usuario: u });
+  return c.json({ usuario: { ...u, puede_gestionar: puedeGestionar(c.get('usuario'), u) } });
 });
 
-// ── Alta (siempre como agente; el admin es único) ─────────────────────────
+// ── Alta: { nombre, email, password, rol?, permisos?, password_actual? (solo para rol admin) } ──
 usuariosRoutes.post('/', requireAdmin(), async (c) => {
   const body = await c.req.json<Record<string, unknown>>().catch(() => null);
   if (!body || typeof body !== 'object') return c.json({ error: 'JSON inválido' }, 400);
+
+  const yo = c.get('usuario');
+  const rol = body.rol ?? 'agente';
+  if (rol === 'superadmin') return c.json({ error: 'Solo puede existir un superadministrador' }, 400);
+  if (rol !== 'admin' && rol !== 'agente') return c.json({ error: 'rol: debe ser admin o agente' }, 400);
+  if (rol === 'admin' && !esSuperadmin(yo)) {
+    return c.json({ error: 'Solo el superadministrador puede nombrar administradores' }, 403);
+  }
 
   const nombre = String(body.nombre ?? '').trim();
   const email = String(body.email ?? '').trim().toLowerCase();
@@ -115,21 +157,31 @@ usuariosRoutes.post('/', requireAdmin(), async (c) => {
   if (!EMAIL_RE.test(email) || email.length > 200) return c.json({ error: 'email: formato inválido' }, 400);
   const pwErr = errorPassword(body.password);
   if (pwErr) return c.json({ error: pwErr }, 400);
-  const permisos = leerPermisos(body.permisos ?? []);
+  const permisos = rol === 'admin' ? [] : leerPermisos(body.permisos ?? []); // el admin los tiene todos
   if (typeof permisos === 'string') return c.json({ error: permisos }, 400);
 
   const db = c.env.DB;
   const existe = await db.prepare('SELECT 1 AS x FROM usuario WHERE email = ?').bind(email).first();
   if (existe) return c.json({ error: 'Ya existe un usuario con ese correo' }, 409);
 
+  if (rol === 'admin') {
+    const err = await errorNuevoAdmin(db, yo, body.password_actual);
+    if (err?.espera) c.header('Retry-After', String(err.espera));
+    if (err) return c.json({ error: err.error }, err.status);
+  }
+
   const hash = await hashPassword(String(body.password));
+  let creado: D1Result;
   try {
-    await db.batch([
+    // El tope se vuelve a comprobar dentro del INSERT: dos altas simultáneas no pueden rebasarlo.
+    [creado] = await db.batch([
       db
         .prepare(
-          "INSERT INTO usuario (nombre, email, password_hash, rol, debe_cambiar_password) VALUES (?, ?, ?, 'agente', 1)",
+          `INSERT INTO usuario (nombre, email, password_hash, rol, debe_cambiar_password, password_expira_at)
+           SELECT ?1, ?2, ?3, ?4, 1, datetime('now', '${VIGENCIA_PROVISIONAL}')
+           WHERE ?4 != 'admin' OR ${SQL_TOTAL_ADMINS} < ?5`,
         )
-        .bind(nombre, email, hash),
+        .bind(nombre, email, hash, rol, maxAdmins()),
       ...permisos.map((p) =>
         db
           .prepare('INSERT INTO usuario_permiso (usuario_id, permiso) SELECT id, ? FROM usuario WHERE email = ?')
@@ -140,17 +192,18 @@ usuariosRoutes.post('/', requireAdmin(), async (c) => {
     if (String(e).includes('UNIQUE')) return c.json({ error: 'Ya existe un usuario con ese correo' }, 409);
     throw e;
   }
+  if (!creado.meta.changes) return c.json({ error: errorTope(await contarAdmins(db)) }, 409);
 
   const fila = await db.prepare('SELECT id FROM usuario WHERE email = ?').bind(email).first<{ id: number }>();
-  registrarActividad(c, c.get('usuario').id, 'usuario.crear', {
+  registrarActividad(c, yo.id, 'usuario.crear', {
     entidad: 'usuario',
     entidadId: fila?.id,
-    detalle: { nombre, email, permisos },
+    detalle: { nombre, email, rol, permisos },
   });
   return c.json({ status: 'ok', id: fila?.id }, 201);
 });
 
-// ── Edición: nombre, correo, activo y permisos ────────────────────────────
+// ── Edición: nombre, correo, activo, rol y permisos (password_actual, solo para ascender a admin) ──
 usuariosRoutes.patch('/:id', requireAdmin(), async (c) => {
   const id = parseInt(c.req.param('id'));
   if (!Number.isFinite(id)) return c.json({ error: 'id inválido' }, 400);
@@ -160,13 +213,16 @@ usuariosRoutes.patch('/:id', requireAdmin(), async (c) => {
   const db = c.env.DB;
   const actual = await cargarUsuario(db, id);
   if (!actual) return c.json({ error: 'No encontrado' }, 404);
-  const esAdmin = actual.rol === 'admin';
+  const yo = c.get('usuario');
+  if (!puedeGestionar(yo, actual)) return c.json({ error: ERROR_GESTION }, 403);
+  const rolFinal = body.rol ?? actual.rol;
 
   const sets: string[] = [];
   const params: unknown[] = [];
   const cambios: Record<string, unknown> = {};
   let permisosNuevos: Permiso[] | null = null;
-  let desactiva = false;
+  let cierraSesiones = false;
+  let asciende = false;
 
   for (const [campo, valor] of Object.entries(body)) {
     switch (campo) {
@@ -189,22 +245,39 @@ usuariosRoutes.patch('/:id', requireAdmin(), async (c) => {
           sets.push('email = ?');
           params.push(s);
           cambios.email = { antes: actual.email, despues: s };
+          cierraSesiones = true;
         }
         break;
       }
       case 'activo': {
         const nuevo = valor === true || valor === 1 || valor === '1' || valor === 'true' ? 1 : 0;
-        if (esAdmin && nuevo === 0) return c.json({ error: 'El administrador no se puede desactivar' }, 400);
+        if (esSuperadmin(actual) && nuevo === 0) {
+          return c.json({ error: 'El superadministrador no se puede desactivar' }, 400);
+        }
         if (nuevo !== actual.activo) {
           sets.push('activo = ?');
           params.push(nuevo);
           cambios.activo = { antes: actual.activo, despues: nuevo };
-          if (nuevo === 0) desactiva = true;
+          if (nuevo === 0) cierraSesiones = true;
         }
         break;
       }
+      case 'rol': {
+        if (valor === actual.rol) break;
+        if (!esSuperadmin(yo)) return c.json({ error: 'Solo el superadministrador puede cambiar roles' }, 403);
+        if (esSuperadmin(actual)) return c.json({ error: 'El superadministrador no se puede degradar' }, 400);
+        if (valor === 'superadmin') return c.json({ error: 'Solo puede existir un superadministrador' }, 400);
+        if (valor !== 'admin' && valor !== 'agente') return c.json({ error: 'rol: debe ser admin o agente' }, 400);
+        asciende = valor === 'admin';
+        sets.push('rol = ?');
+        params.push(valor);
+        cambios.rol = { antes: actual.rol, despues: valor };
+        break;
+      }
+      case 'password_actual':
+        break; // se comprueba abajo, solo si asciende a admin
       case 'permisos': {
-        if (esAdmin) return c.json({ error: 'El administrador tiene todos los permisos; no se editan' }, 400);
+        if (rolFinal !== 'agente') return c.json({ error: 'El administrador tiene todos los permisos; no se editan' }, 400);
         const r = leerPermisos(valor);
         if (typeof r === 'string') return c.json({ error: r }, 400);
         const a = [...actual.permisos].sort().join(',');
@@ -220,9 +293,29 @@ usuariosRoutes.patch('/:id', requireAdmin(), async (c) => {
     }
   }
 
+  if (asciende) {
+    const err = await errorNuevoAdmin(db, yo, body.password_actual);
+    if (err?.espera) c.header('Retry-After', String(err.espera));
+    if (err) return c.json({ error: err.error }, err.status);
+  }
+
   const stmts: D1PreparedStatement[] = [];
   if (sets.length) {
-    stmts.push(db.prepare(`UPDATE usuario SET ${sets.join(', ')} WHERE id = ?`).bind(...params, id));
+    // Al ascender, el tope se vuelve a comprobar dentro del UPDATE (dos ascensos simultáneos).
+    const tope = asciende ? ` AND ${SQL_TOTAL_ADMINS} < ?` : '';
+    stmts.push(
+      db
+        .prepare(`UPDATE usuario SET ${sets.join(', ')} WHERE id = ?${tope}`)
+        .bind(...params, id, ...(asciende ? [maxAdmins()] : [])),
+    );
+  }
+  // Un administrador no usa filas de permisos: si algún día vuelve a ser agente, se eligen de nuevo.
+  if (asciende) {
+    stmts.push(
+      db
+        .prepare("DELETE FROM usuario_permiso WHERE usuario_id = ?1 AND (SELECT rol FROM usuario WHERE id = ?1) = 'admin'")
+        .bind(id),
+    );
   }
   if (permisosNuevos) {
     stmts.push(db.prepare('DELETE FROM usuario_permiso WHERE usuario_id = ?').bind(id));
@@ -230,62 +323,79 @@ usuariosRoutes.patch('/:id', requireAdmin(), async (c) => {
       stmts.push(db.prepare('INSERT INTO usuario_permiso (usuario_id, permiso) VALUES (?, ?)').bind(id, p));
     }
   }
-  // Un usuario desactivado pierde sus sesiones al instante.
-  if (desactiva) stmts.push(db.prepare('DELETE FROM sesion WHERE usuario_id = ?').bind(id));
+  // Al desactivar o cambiar el correo se pierden las sesiones al instante.
+  if (cierraSesiones) stmts.push(db.prepare('DELETE FROM sesion WHERE usuario_id = ?').bind(id));
   if (!stmts.length) return c.json({ status: 'ok', cambios: 0 });
 
   try {
-    await db.batch(stmts);
+    const [primero] = await db.batch(stmts);
+    if (asciende && !primero.meta.changes) return c.json({ error: errorTope(await contarAdmins(db)) }, 409);
   } catch (e) {
     if (String(e).includes('UNIQUE')) return c.json({ error: 'Ese correo ya pertenece a otro usuario' }, 409);
     throw e;
   }
-  registrarActividad(c, c.get('usuario').id, 'usuario.editar', {
+  if (cambios.email) {
+    registrarActividad(c, yo.id, 'usuario.correo', {
+      entidad: 'usuario',
+      entidadId: id,
+      detalle: { ...(cambios.email as object), sesiones_cerradas: true },
+    });
+  }
+  registrarActividad(c, yo.id, 'usuario.editar', {
     entidad: 'usuario',
     entidadId: id,
     detalle: { usuario: actual.email, cambios },
   });
-  return c.json({ status: 'ok', cambios: Object.keys(cambios).length });
+  return c.json({ status: 'ok', cambios: Object.keys(cambios).length, sesiones_cerradas: cierraSesiones });
 });
 
-// ── Restablecer contraseña (provisional: la cambia en su primer acceso) ───
+// ── Restablecer contraseña (provisional: vence y la cambia en su primer acceso) ───
 usuariosRoutes.post('/:id/password', requireAdmin(), async (c) => {
   const id = parseInt(c.req.param('id'));
   if (!Number.isFinite(id)) return c.json({ error: 'id inválido' }, 400);
   if (id === c.get('usuario').id) {
     return c.json({ error: 'Para cambiar tu propia contraseña usa "Mi cuenta"' }, 400);
   }
+  const db = c.env.DB;
+  const actual = await cargarUsuario(db, id);
+  if (!actual) return c.json({ error: 'No encontrado' }, 404);
+  if (!puedeGestionar(c.get('usuario'), actual)) return c.json({ error: ERROR_GESTION }, 403);
+
   const body = await c.req.json<{ password?: string }>().catch(() => null);
   const pwErr = errorPassword(body?.password);
   if (pwErr) return c.json({ error: pwErr }, 400);
 
-  const db = c.env.DB;
-  const actual = await cargarUsuario(db, id);
-  if (!actual) return c.json({ error: 'No encontrado' }, 404);
-
   const hash = await hashPassword(String(body!.password));
-  await db.batch([
-    db.prepare('UPDATE usuario SET password_hash = ?, debe_cambiar_password = 1 WHERE id = ?').bind(hash, id),
+  const res = await db.batch([
+    db
+      .prepare(
+        `UPDATE usuario SET password_hash = ?, debe_cambiar_password = 1,
+           password_expira_at = datetime('now', '${VIGENCIA_PROVISIONAL}') WHERE id = ?`,
+      )
+      .bind(hash, id),
     db.prepare('DELETE FROM sesion WHERE usuario_id = ?').bind(id),
+    db.prepare('DELETE FROM telegram_codigo WHERE usuario_id = ?').bind(id),
+    db.prepare('DELETE FROM telegram_enlace WHERE usuario_id = ?').bind(id),
   ]);
+  const telegram = res[3].meta.changes > 0;
   registrarActividad(c, c.get('usuario').id, 'usuario.password', {
     entidad: 'usuario',
     entidadId: id,
-    detalle: { usuario: actual.email },
+    detalle: { usuario: actual.email, telegram_desvinculado: telegram },
   });
-  return c.json({ status: 'ok' });
+  return c.json({ status: 'ok', telegram_desvinculado: telegram });
 });
 
 // ── Eliminar: solo si nunca hizo nada; si no, se desactiva ────────────────
 usuariosRoutes.delete('/:id', requireAdmin(), async (c) => {
   const id = parseInt(c.req.param('id'));
   if (!Number.isFinite(id)) return c.json({ error: 'id inválido' }, 400);
-  if (id === c.get('usuario').id) return c.json({ error: 'No puedes eliminar tu propia cuenta' }, 400);
 
   const db = c.env.DB;
   const actual = await cargarUsuario(db, id);
   if (!actual) return c.json({ error: 'No encontrado' }, 404);
-  if (actual.rol === 'admin') return c.json({ error: 'El administrador no se puede eliminar' }, 400);
+  if (!puedeGestionar(c.get('usuario'), actual)) return c.json({ error: ERROR_GESTION }, 403);
+  if (esSuperadmin(actual)) return c.json({ error: 'El superadministrador no se puede eliminar' }, 400);
 
   const conActividad = {
     error: 'Este usuario tiene actividad registrada. Desactívalo en lugar de eliminarlo.',

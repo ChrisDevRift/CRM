@@ -55,7 +55,9 @@ npx wrangler d1 execute crm-db --remote --file=scripts/reset-datos.sql
 
 Si da error, no pases al paso 3: revisa el mensaje y, si hace falta, usa «Volver atrás».
 
-## 3. Crear el administrador
+## 3. Crear al superadministrador
+
+Requiere la migración 0030.
 
 ```powershell
 node scripts/create-admin.mjs
@@ -68,7 +70,12 @@ npx wrangler d1 execute crm-db --remote --file=scripts/salida/crear-admin.sql
 Remove-Item scripts/salida/crear-admin.sql
 ```
 
-Si pierdes la contraseña, repite este paso con el mismo correo: genera otra y cierra las sesiones abiertas.
+La contraseña provisional vence a los 3 días. Si la pierdes o vence, repite este paso con el mismo correo: genera otra y cierra las sesiones abiertas.
+
+Errores posibles al aplicar el archivo (en los dos casos no se cambia nada):
+
+- `UNIQUE constraint failed: usuario.rol`: ya hay un superadministrador con otro correo.
+- `NOT NULL constraint failed: usuario_permiso.usuario_id`: ese correo es de un administrador o de un agente.
 
 ## 4. Verificar el inicio de sesión
 
@@ -119,6 +126,26 @@ npx wrangler d1 execute crm-db-restaurada --remote --file="$respaldo"
 Si abriste otra ventana, `$respaldo` estará vacío: escribe la ruta completa del archivo.
 
 Después, en `wrangler.toml`, cambia `database_name` y `database_id` por los de la base nueva y despliega la API con `npx wrangler deploy`. No borres la base anterior hasta comprobar que todo funciona.
+
+## Modo de operación (migración 0031)
+
+El superadministrador puede limpiar los datos operativos desde el panel, en **Mantenimiento**, sin borrar usuarios. Solo funciona en modo `pruebas`; al pasar a `produccion` queda bloqueado y desde el panel no se puede revertir.
+
+Este bloqueo **no protege** de `reset-datos.sql`: ejecutado con wrangler, borra en cualquier modo.
+
+Para consultar el modo:
+
+```powershell
+npx wrangler d1 execute crm-db --remote --command "SELECT valor, updated_at FROM configuracion WHERE clave = 'sistema.modo'"
+```
+
+Para volver a `pruebas`:
+
+```powershell
+npx wrangler d1 execute crm-db --remote --command "UPDATE configuracion SET valor = 'pruebas', actualizado_por = NULL, updated_at = datetime('now') WHERE clave = 'sistema.modo'"
+```
+
+Úsalo solo si se pasó a producción por error y **todavía no hay reservas, pagos ni clientes reales**. Con datos reales no lo hagas: la limpieza los borraría a todos, sin distinguirlos de los de prueba. Este cambio no queda en Actividad; anótalo aparte y vuelve a pasar a producción desde el panel en cuanto termines.
 
 ## Qué cambia aunque no se borre
 

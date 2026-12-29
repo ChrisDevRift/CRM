@@ -29,8 +29,8 @@ const { modo, id = "" } = Astro.props;
           modo === "nuevo" && (
             <label class="campo campo--ancho">
               <span>
-                Contraseña inicial (mínimo 10 caracteres; la cambia en su primer
-                acceso)
+                Contraseña inicial (mínimo <b data-pw-min>10</b> caracteres;
+                vence en 3 días y la cambia en su primer acceso)
               </span>
               <div class="fila-pw">
                 <input
@@ -58,6 +58,25 @@ const { modo, id = "" } = Astro.props;
         }
       </div>
       <p id="uf-info" class="muted" hidden></p>
+
+      <section class="grupo">
+        <h2>Rol</h2>
+        <label class="campo campo--plantilla">
+          <span id="uf-admins"></span>
+          <select name="rol" aria-label="Rol">
+            <option value="agente">Agente</option>
+          </select>
+        </label>
+        <p id="uf-rol-nota" class="muted" hidden></p>
+        <label id="uf-actual" class="campo campo--plantilla" hidden>
+          <span>Tu contraseña actual (para nombrar a un administrador)</span>
+          <input
+            name="password_actual"
+            type="password"
+            autocomplete="current-password"
+          />
+        </label>
+      </section>
 
       <section class="grupo">
         <h2>Permisos</h2>
@@ -88,7 +107,8 @@ const { modo, id = "" } = Astro.props;
         <section id="uf-extra" class="grupo" hidden>
           <h2>Restablecer contraseña</h2>
           <p class="muted">
-            Cierra todas sus sesiones y le pide cambiarla al entrar.
+            Cierra todas sus sesiones, desvincula su Telegram y le pide cambiarla
+            al entrar. La contraseña provisional vence en 3 días.
           </p>
           <div class="fila-pw">
             <input
@@ -284,6 +304,7 @@ const { modo, id = "" } = Astro.props;
 <script>
   import { API_URL } from "../lib/api";
   import { confirmarGuardado } from "../lib/aviso";
+  import { ETIQUETA_ROL } from "../lib/roles";
 
   type Modulo = {
     id: string;
@@ -300,7 +321,18 @@ const { modo, id = "" } = Astro.props;
   const campo = (n: string) => form.elements.namedItem(n) as HTMLInputElement;
 
   let plantillas: Record<string, Plantilla> = {};
-  let inicial = { nombre: "", email: "", activo: true, permisos: "" };
+  let inicial = {
+    nombre: "",
+    email: "",
+    activo: true,
+    permisos: "",
+    rol: "agente",
+  };
+  let passwordMin = 10; // el configurado llega con el catálogo
+  const rolElegido = () => campo("rol").value;
+  /** ¿Se está creando un administrador o ascendiendo a un agente? */
+  const nombraAdmin = () =>
+    rolElegido() === "admin" && inicial.rol === "agente";
 
   const marcados = () =>
     [
@@ -315,6 +347,9 @@ const { modo, id = "" } = Astro.props;
         i.checked = permisos.includes(i.dataset.permisoId!);
       });
 
+  let soloLectura = false;
+  /** Las fechas de la base vienen en UTC, sin zona. */
+  const fecha = (s: string) => new Date(s.replace(" ", "T") + "Z");
   function mostrarError(t: string) {
     const e = el("#uf-error");
     e.textContent = t;
@@ -323,7 +358,8 @@ const { modo, id = "" } = Astro.props;
 
   function generar(): string {
     const abc = "ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnpqrstuvwxyz23456789";
-    return [...crypto.getRandomValues(new Uint8Array(14))]
+    const largo = Math.max(14, passwordMin);
+    return [...crypto.getRandomValues(new Uint8Array(largo))]
       .map((b) => abc[b % abc.length])
       .join("");
   }
@@ -356,7 +392,52 @@ const { modo, id = "" } = Astro.props;
     });
   }
 
-  async function cargar() {
+  type Sesion = {
+    es_superadmin: boolean;
+    admins_actuales: number;
+    admins_max: number;
+  };
+
+  /** Opciones de rol según quién edita, a quién y si queda lugar. La API lo vuelve a validar. */
+  function prepararRol(s: Sesion) {
+    const sel = form.elements.namedItem("rol") as HTMLSelectElement;
+    el("#uf-admins").textContent =
+      `Administradores: ${s.admins_actuales} de ${s.admins_max}`;
+    const hayLugar = s.admins_actuales < s.admins_max;
+    if ((s.es_superadmin && hayLugar) || inicial.rol === "admin")
+      sel.append(new Option(ETIQUETA_ROL.admin, "admin"));
+    if (inicial.rol === "superadmin")
+      sel.append(new Option(ETIQUETA_ROL.superadmin, "superadmin"));
+    sel.value = inicial.rol;
+    sel.disabled = !s.es_superadmin || inicial.rol === "superadmin";
+
+    const nota = el("#uf-rol-nota");
+    nota.textContent =
+      inicial.rol === "superadmin"
+        ? "El superadministrador no se puede degradar, desactivar ni eliminar."
+        : !s.es_superadmin
+          ? "Solo el superadministrador puede nombrar administradores o cambiar roles."
+          : !hayLugar && inicial.rol === "agente"
+            ? "Ya se alcanzó el máximo de administradores."
+            : "";
+    nota.hidden = !nota.textContent;
+    sel.addEventListener("change", pintarRol);
+    pintarRol();
+  }
+
+  function pintarRol() {
+    const admin = rolElegido() !== "agente";
+    el("#uf-permisos-edicion").hidden = admin;
+    el("#uf-permisos-ayuda").textContent = admin
+      ? "Los administradores tienen todos los permisos."
+      : "Lo que este usuario puede hacer. La API lo hace cumplir aunque alguien escriba una dirección a mano.";
+    el("#uf-actual").hidden = !nombraAdmin();
+    campo("password_actual").required = nombraAdmin();
+    if (!nombraAdmin()) campo("password_actual").value = "";
+  }
+
+  async function cargar(e: Event) {
+    const sesion = (e as CustomEvent).detail as Sesion;
     const [rc, ru] = await Promise.all([
       fetch(`${API_URL}/usuarios/catalogo`, { credentials: "include" }),
       modo === "editar"
@@ -383,6 +464,14 @@ const { modo, id = "" } = Astro.props;
     const cat = await rc.json();
     plantillas = cat.plantillas;
     dibujarMatriz(cat.modulos);
+    passwordMin = cat.password_min;
+    document
+      .querySelectorAll("[data-pw-min]")
+      .forEach((x) => (x.textContent = String(passwordMin)));
+    for (const s of ["#uf-password", "#uf-nuevo-pw"]) {
+      const i = document.querySelector<HTMLInputElement>(s);
+      if (i) i.minLength = passwordMin;
+    }
 
     if (ru) {
       const { usuario: u } = await ru.json();
@@ -396,27 +485,37 @@ const { modo, id = "" } = Astro.props;
         email: u.email,
         activo: u.activo === 1,
         permisos: [...u.permisos].sort().join(","),
+        rol: u.rol,
       };
 
       const info = el("#uf-info");
       const partes = [
-        `Último acceso: ${u.ultimo_acceso ? new Date(u.ultimo_acceso.replace(" ", "T") + "Z").toLocaleString("es-MX", { timeZone: "America/Cancun" }) : "nunca"}.`,
+        `Último acceso: ${u.ultimo_acceso ? fecha(u.ultimo_acceso).toLocaleString("es-MX", { timeZone: "America/Cancun" }) : "nunca"}.`,
       ];
       if (u.debe_cambiar_password)
-        partes.push("Tiene una contraseña provisional pendiente de cambiar.");
+        partes.push(
+          !u.password_expira_at
+            ? "Tiene una contraseña provisional pendiente de cambiar."
+            : fecha(u.password_expira_at) < new Date()
+              ? "Su contraseña provisional ya venció: genera una nueva."
+              : `Tiene una contraseña provisional que vence el ${fecha(u.password_expira_at).toLocaleString("es-MX", { timeZone: "America/Cancun" })}.`,
+        );
       info.textContent = partes.join(" ");
       info.hidden = false;
 
-      if (u.rol === "admin") {
-        // El administrador es único: todos los permisos, no se desactiva ni se elimina.
-        campo("activo").disabled = true;
-        el("#uf-permisos-edicion").hidden = true;
-        el("#uf-permisos-ayuda").textContent =
-          "El administrador tiene todos los permisos y no se puede desactivar ni eliminar.";
-      } else {
-        el("#uf-extra").hidden = false;
+      if (u.rol === "superadmin") campo("activo").disabled = true;
+      // Tu propia contraseña se cambia en "Mi cuenta".
+      el("#uf-extra").hidden = u.rol === "superadmin" || !u.puede_gestionar;
+      if (!u.puede_gestionar) {
+        soloLectura = true;
+        info.textContent +=
+          " Solo el superadministrador puede editar a un administrador.";
       }
     }
+    prepararRol(sesion);
+    if (soloLectura)
+      for (const i of form.elements)
+        (i as HTMLInputElement | HTMLButtonElement).disabled = true;
 
     el("#uf-msg").hidden = true;
     el("#uf-contenido").hidden = false;
@@ -458,14 +557,17 @@ const { modo, id = "" } = Astro.props;
         nombre: campo("nombre").value.trim(),
         email: campo("email").value.trim(),
         password: campo("password").value,
-        permisos: marcados(),
+        rol: rolElegido(),
+        ...(nombraAdmin()
+          ? { password_actual: campo("password_actual").value }
+          : { permisos: marcados() }),
       });
       boton.disabled = false;
       if (!res || !res.ok)
         return mostrarError(data.error ?? "No se pudo crear el usuario.");
       await confirmarGuardado({
         titulo: "Usuario creado",
-        mensaje: `Compártele su contraseña provisional por un canal seguro (deberá cambiarla al entrar): ${campo("password").value}`,
+        mensaje: `Compártele su contraseña provisional por un canal seguro (vence en 3 días y deberá cambiarla al entrar): ${campo("password").value}`,
         volverHref: "/usuarios",
         volverTexto: "Volver a Usuarios",
         seguirTexto: "Seguir editando",
@@ -481,8 +583,10 @@ const { modo, id = "" } = Astro.props;
       cambios.email = campo("email").value.trim();
     if (!campo("activo").disabled && campo("activo").checked !== inicial.activo)
       cambios.activo = campo("activo").checked;
+    if (rolElegido() !== inicial.rol) cambios.rol = rolElegido();
+    if (nombraAdmin()) cambios.password_actual = campo("password_actual").value;
     if (
-      !el("#uf-permisos-edicion").hidden &&
+      rolElegido() === "agente" &&
       marcados().sort().join(",") !== inicial.permisos
     )
       cambios.permisos = marcados();
@@ -506,11 +610,19 @@ const { modo, id = "" } = Astro.props;
       email: campo("email").value.trim().toLowerCase(),
       activo: campo("activo").checked,
       permisos: marcados().sort().join(","),
+      rol: rolElegido(),
     };
+    if (cambios.rol === "admin") {
+      marcar([]);
+      inicial.permisos = "";
+    }
+    pintarRol();
     el("#uf-titulo").textContent = inicial.nombre;
     ok.textContent = "";
     await confirmarGuardado({
-      mensaje: "Los cambios del usuario se guardaron correctamente.",
+      mensaje: data.sesiones_cerradas
+        ? "Los cambios se guardaron y se cerraron todas las sesiones de este usuario."
+        : "Los cambios del usuario se guardaron correctamente.",
       volverHref: "/usuarios",
       volverTexto: "Volver a Usuarios",
       seguirTexto: "Seguir editando",
@@ -521,8 +633,8 @@ const { modo, id = "" } = Astro.props;
     const pw = (el("#uf-nuevo-pw") as HTMLInputElement).value;
     const salida = el("#uf-reset-ok");
     salida.textContent = "";
-    if (pw.length < 10) {
-      salida.textContent = "La contraseña debe tener al menos 10 caracteres.";
+    if (pw.length < passwordMin) {
+      salida.textContent = `La contraseña debe tener al menos ${passwordMin} caracteres.`;
       return;
     }
     const { res, data } = await llamar(
@@ -537,7 +649,7 @@ const { modo, id = "" } = Astro.props;
     await confirmarGuardado({
       titulo: "Contraseña restablecida",
       mensaje:
-        "Se cerraron sus sesiones y deberá cambiarla al entrar. La contraseña provisional queda visible en el campo para que la copies; al salir de esta página no se vuelve a mostrar.",
+        "Se cerraron sus sesiones, se desvinculó su Telegram y deberá cambiarla al entrar; vence en 3 días. La contraseña provisional queda visible en el campo para que la copies; al salir de esta página no se vuelve a mostrar.",
       volverHref: "/usuarios",
       volverTexto: "Volver a Usuarios",
       seguirTexto: "Seguir en este usuario",
