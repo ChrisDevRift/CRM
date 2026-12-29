@@ -10,9 +10,12 @@ import {
   cfgNum,
   cfgTexto,
   invalidarConfig,
+  leerAjustesPrecio,
+  errorTipoCambio,
   type Definicion,
 } from "../lib/config";
 import { registrarActividad } from "../lib/actividad";
+import { requireServiceToken } from "../lib/service-auth";
 import { enviarResend, remitente } from "../lib/notificaciones";
 
 type Env = { Bindings: Bindings; Variables: { usuario: UsuarioSesion } };
@@ -49,6 +52,16 @@ configRoutes.post("/probar/correo", requireAuth("config.editar"), async (c) => {
   );
   return c.json(r.ok ? { ok: true, para } : { ok: false, mensaje: r.error });
 });
+// GET /config/precios (solo el worker de pagos): tipo de cambio, aumento Premium y recargos por fecha.
+// 503 = no se pudieron leer; el worker sigue con los últimos que conoce.
+configRoutes.get("/precios", requireServiceToken(), async (c) => {
+  try {
+    return c.json(await leerAjustesPrecio(c.env.DB));
+  } catch (e) {
+    console.error("config/precios:", e);
+    return c.json({ error: "No se pudieron leer los precios" }, 503);
+  }
+});
 // Valores que el panel necesita aunque el usuario no tenga permiso de configuración.
 configRoutes.get("/publica", requireAuth(), (c) =>
   c.json({
@@ -77,7 +90,7 @@ configRoutes.get("/historial", requireAuth("config.ver"), async (c) => {
   });
 });
 
-// Verifica la conexión con el worker de pagos y que su tipo de cambio coincida con el del CRM.
+// Verifica la conexión con el worker de pagos y que su tipo de cambio y sus aumentos coincidan con los del CRM.
 configRoutes.post("/probar/worker", requireAuth("config.ver"), async (c) => {
   const base = (c.env.PAYMENTS_WORKER_URL || "").replace(/\/+$/, "");
   if (!base)
@@ -95,16 +108,25 @@ configRoutes.post("/probar/worker", requireAuth("config.ver"), async (c) => {
         ok: false,
         mensaje: `El worker respondió HTTP ${res.status}.`,
       });
-    const w = (await res.json()) as { tcMXN?: number; tcCAD?: number };
+    const w = (await res.json()) as {
+      tcMXN?: number;
+      tcCAD?: number;
+      premiumPct?: number;
+      recargos?: unknown;
+    };
+    const precios = await leerAjustesPrecio(c.env.DB);
 
-    const mxn = cfgNum("moneda.mxn_por_usd");
-    const cadPorUsd = mxn / cfgNum("moneda.mxn_por_cad");
+    const mxn = precios.tc_mxn;
+    const cadPorUsd = precios.tc_cad;
     const okMxn = Math.abs(Number(w.tcMXN) - mxn) < 0.001;
     const okCad = Math.abs(Number(w.tcCAD) - cadPorUsd) < 0.001;
     return c.json({
       ok: true,
       coincide: okMxn && okCad,
       detalle: { mxn: okMxn, cad: okCad },
+      precios_coinciden:
+        w.premiumPct === precios.premium_pct &&
+        JSON.stringify(w.recargos) === JSON.stringify(precios.recargos),
       worker: { tcMXN: w.tcMXN, tcCAD: w.tcCAD },
       crm: {
         mxn_por_usd: mxn,
@@ -242,6 +264,12 @@ configRoutes.patch("/", requireAuth("config.editar"), async (c) => {
   }
 
   if (!stmts.length) return c.json({ status: "ok", cambios: 0 });
+  if (Object.keys(registro).some((k) => k.startsWith("moneda."))) {
+    const error = errorTipoCambio((k) =>
+      k in registro ? (registro[k].despues as string | null) ?? undefined : actuales.get(k),
+    );
+    if (error) return c.json({ error }, 400);
+  }
   await db.batch(stmts);
   invalidarConfig();
   registrarActividad(c, u.id, "config.editar", {

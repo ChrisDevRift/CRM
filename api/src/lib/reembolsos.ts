@@ -1,7 +1,7 @@
 // api/src/lib/reembolsos.ts
 // El dinero de una reserva (grupo) visto por traslado: lo que le toca de lo cobrado,
 // lo ya devuelto, lo retenido por cancelación y de qué cobros de Stripe se puede devolver.
-import { r2 } from "./pagos";
+import { r2, resumenPagos } from "./pagos";
 
 export type TramoDinero = {
   id: number;
@@ -125,6 +125,26 @@ export async function dineroGrupo(db: D1Database, reservaId: number): Promise<Di
     tramos,
     stripe: [...porRef.values()].filter((x) => x.disponible > 0.005),
   };
+}
+
+/**
+ * Lo cobrado de UN traslado, neto de reembolsos (informativo; el candado del precio está en candado-precio.ts).
+ * Reserva de un solo traslado: todo lo cobrado es suyo. Con varios: el mismo reparto que usan los reembolsos.
+ */
+export async function cobradoTraslado(
+  db: D1Database,
+  reservaId: number,
+): Promise<number> {
+  const s = await resumenPagos(db, reservaId);
+  if (!s) return 0;
+  if (s.ids.length === 1) return r2(s.pagado - s.reembolsado);
+  const t = (await dineroGrupo(db, reservaId))?.tramos.find(
+    (x) => x.id === reservaId,
+  );
+  if (!t) return 0;
+  if (t.estado === "cancelada") return t.retenido;
+  // Sin saldo en la reserva, cada traslado vigente está cubierto (misma regla que recalcularEstadoPago).
+  return s.saldo <= 0.005 ? t.monto : t.disponible;
 }
 
 /** Toma `monto` de los cobros de Stripe disponibles (modifica el pool). null = no alcanza. */

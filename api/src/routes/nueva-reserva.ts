@@ -118,7 +118,7 @@ export const ERR_WORKER: Record<string, string> = {
   "Invalid passengers": "Pasajeros inválidos (1 a 999).",
   "Invalid quantity": "Cantidad de vehículos inválida.",
   "Premium not available":
-    "La tarifa Premium no está activada en el worker de precios (PREMIUM_PCT).",
+    "La tarifa Premium está desactivada (Configuración → Precios del sitio).",
   "Invalid car seats": "Máximo 5 sillas por traslado.",
 };
 

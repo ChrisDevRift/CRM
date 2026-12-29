@@ -13,3 +13,18 @@ panel/.env
 Comandos.md
 Temporal.md
 Comandos.md
+
+# Respaldos y exportaciones de la base: contienen datos de clientes
+respaldo*.sql
+backup*.sql
+dump*.sql
+*export*.sql
+*.sqlite
+*.sqlite3
+*.db
+
+# Salida de api/scripts/create-admin.mjs (hash de la contraseña)
+api/scripts/salida/
+
+# Registros de Cloudflare (IP y ubicación de visitantes)
+api/tail.json

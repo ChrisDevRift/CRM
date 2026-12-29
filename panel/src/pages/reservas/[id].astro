@@ -223,6 +223,10 @@ const { id } = Astro.params;
           />
           <button type="submit">Agregar</button>
         </form>
+        <label id="cons-motivo-caja" class="cons-motivo" data-motivo>
+          Motivo del cambio * (la reserva ya está pagada)
+          <input id="cons-motivo" type="text" maxlength="500" />
+        </label>
         <p id="cons-error" class="cons-error" role="alert" hidden></p>
         <p class="muted nota">
           Agregar o quitar un consumible ajusta el monto de la reserva. Si el
@@ -716,8 +720,24 @@ const { id } = Astro.params;
     font-weight: 600;
     margin: 0 0 10px;
   }
+  .cons-motivo {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    margin-top: 10px;
+    font-size: 0.85rem;
+    color: var(--text-muted);
+  }
+  .cons-motivo input {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    color: var(--text);
+    border-radius: var(--radius);
+    padding: 6px 8px;
+  }
   .operacion :global(.op-vehiculos) {
     display: flex;
+    flex-wrap: wrap;
     gap: 10px;
     align-items: center;
     font-size: 0.85rem;
@@ -732,6 +752,9 @@ const { id } = Astro.params;
     color: var(--text);
     border-radius: var(--radius);
     padding: 6px 8px;
+  }
+  .operacion :global(.op-vehiculos input[type="text"]) {
+    width: 240px;
   }
   .operacion :global(.op-vehiculos button) {
     background: transparent;
@@ -1060,7 +1083,9 @@ const { id } = Astro.params;
       return;
     }
 
-    const { reserva: r, hermanos } = await res.json();
+    const { reserva: r, hermanos, pagado_completo } = await res.json();
+    pagadoCompleto = pagado_completo === true;
+    pintarMotivos();
 
     el("#d-codigo").textContent = r.codigo;
     el("#d-estado-badge").textContent = ESTADO_LABELS[r.estado] ?? r.estado;
@@ -1961,12 +1986,21 @@ const { id } = Astro.params;
         inp.max = "9999";
         inp.value = String(data.vehiculos);
         lab.append(inp);
+        const labMotivo = document.createElement("label");
+        labMotivo.dataset.motivo = "";
+        labMotivo.append("Motivo del cambio *");
+        const motivo = document.createElement("input");
+        motivo.type = "text";
+        motivo.maxLength = 500;
+        labMotivo.append(motivo);
         barra.append(
           lab,
+          labMotivo,
           botonOp("Guardar", async () => {
             el("#op-error").hidden = true;
             const r2 = await llamarOp("PATCH", `/reservas/${rid}`, {
               vehiculos: Number(inp.value),
+              ...(pideMotivo() ? { motivo: motivo.value.trim() } : {}),
             });
             if (!r2.res || !r2.res.ok)
               return errorOp(r2.data.error ?? "No se pudo guardar.");
@@ -2021,6 +2055,7 @@ const { id } = Astro.params;
       }
       caja.append(bloqueLeg);
     });
+    pintarMotivos();
 
     el("#d-sin-chofer").hidden = !(falta > 0);
   }
@@ -2105,6 +2140,27 @@ const { id } = Astro.params;
     !!usuario &&
     (usuario.rol === "admin" || (usuario.permisos ?? []).includes(p));
   let monedaReserva = "USD";
+
+  // Reserva pagada por completo: el admin escribe un motivo para cambiar el precio (la API lo valida).
+  let pagadoCompleto = false;
+  const pideMotivo = () => pagadoCompleto && usuario?.rol === "admin";
+  function pintarMotivos() {
+    for (const x of document.querySelectorAll<HTMLElement>("[data-motivo]"))
+      x.style.display = pideMotivo() ? "" : "none";
+  }
+  // Un consumible cambia el monto: la reserva puede dejar de estar pagada por completo (o volver a estarlo).
+  async function refrescarCandado() {
+    const { res, data } = await llamarOp("GET", `/reservas/${id}`);
+    if (!res || !res.ok) return;
+    pagadoCompleto = data.pagado_completo === true;
+    pintarMotivos();
+  }
+  const motivoConsumible = () => {
+    const m = (document.querySelector("#cons-motivo") as HTMLInputElement).value;
+    return pideMotivo() ? { motivo: m.trim() } : {};
+  };
+  const limpiarMotivoConsumible = () =>
+    ((document.querySelector("#cons-motivo") as HTMLInputElement).value = "");
 
   document.addEventListener("auth-ready", (e) => {
     usuario = (e as CustomEvent).detail.usuario;
@@ -2257,6 +2313,8 @@ const { id } = Astro.params;
         `Monto (${r.moneda}) — la reserva no tiene precio`,
         inputDlg("dlg-monto", "number"),
       );
+      if (pideMotivo())
+        campoDlg("Motivo del cambio *", inputDlg("dlg-motivo-precio", "text"));
     }
 
     if (a.clave === "cancelar") {
@@ -2368,6 +2426,8 @@ const { id } = Astro.params;
     const a = accionActual!;
     const cuerpo: Record<string, unknown> = { accion: a.clave };
     if (existeDlg("dlg-monto")) cuerpo.monto = valorDlg("dlg-monto");
+    if (existeDlg("dlg-motivo-precio"))
+      cuerpo.motivo = valorDlg("dlg-motivo-precio").trim();
     if (a.clave === "completar" && forzarCompletar) cuerpo.forzar = true;
     if (a.clave === "cancelar") {
       const m = valorDlg("dlg-motivo");
@@ -2505,7 +2565,7 @@ const { id } = Astro.params;
         method: "POST",
         credentials: "include",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ codigo, cantidad }),
+        body: JSON.stringify({ codigo, cantidad, ...motivoConsumible() }),
       }).catch(() => null);
       if (res && res.status === 401) {
         window.location.href = "/login";
@@ -2514,6 +2574,7 @@ const { id } = Astro.params;
       const data = res ? await res.json().catch(() => ({})) : {};
       if (!res || !res.ok)
         return errorConsumible(data.error ?? "No se pudo agregar.");
+      limpiarMotivoConsumible();
 
       el("#d-monto").textContent = formatearMonto(data.monto, monedaReserva);
       await Promise.all([
@@ -2521,6 +2582,7 @@ const { id } = Astro.params;
         cargarHistorial(),
         cargarPago(),
         cargarPagos(),
+        refrescarCandado(),
       ]);
       await confirmarGuardado({
         titulo: "Consumible agregado",
@@ -2534,9 +2596,12 @@ const { id } = Astro.params;
   async function quitarItem(it: Item) {
     if (!confirm(`¿Quitar ${it.cantidad} × ${it.nombre} de la reserva?`))
       return;
+    el("#cons-error").hidden = true;
     const res = await fetch(`${API_URL}/reservas/${id}/items/${it.id}`, {
       method: "DELETE",
       credentials: "include",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(motivoConsumible()),
     }).catch(() => null);
     if (res && res.status === 401) {
       window.location.href = "/login";
@@ -2545,9 +2610,10 @@ const { id } = Astro.params;
     const data = res ? await res.json().catch(() => ({})) : {};
     if (!res || !res.ok)
       return errorConsumible(data.error ?? "No se pudo quitar.");
+    limpiarMotivoConsumible();
 
     el("#d-monto").textContent = formatearMonto(data.monto, monedaReserva);
-    await Promise.all([cargarConsumibles(), cargarHistorial(), cargarPago(), cargarPagos()]);
+    await Promise.all([cargarConsumibles(), cargarHistorial(), cargarPago(), cargarPagos(), refrescarCandado()]);
     await confirmarGuardado({
       titulo: "Consumible quitado",
       mensaje: data.monto_ajustado

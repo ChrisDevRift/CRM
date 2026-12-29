@@ -1,82 +1,76 @@
 #!/usr/bin/env node
 //api/scripts/create-admin.mjs
-// Crea un usuario del CRM, o le cambia la contraseña si el correo ya existe.
+// Crea el administrador del CRM, o recupera su acceso si el correo ya existe.
 //
-// Uso:   node scripts/create-admin.mjs "Nombre Apellido" correo@empresa.com [admin|agente]
+// Uso (desde api/):   node scripts/create-admin.mjs
 //
-// La contraseña se pide por teclado (no se ve al escribir), así la consola de Windows/
-// PowerShell no puede alterarla: con la contraseña como argumento, un "$" dentro de
-// comillas dobles se interpreta como variable y el hash queda de otra contraseña.
-// Para automatizar: CRM_PASSWORD="..." node scripts/create-admin.mjs "Nombre" correo rol
+// Pide nombre y correo, genera una contraseña aleatoria y la muestra UNA sola vez en la consola.
+// La contraseña nunca se escribe en un archivo; al SQL solo va su hash. Es provisional: el CRM
+// obliga a cambiarla en el primer acceso.
 //
-// El script solo CALCULA el hash y escribe crear-usuario.sql; no toca D1 directamente.
+// El script solo escribe scripts/salida/crear-admin.sql (carpeta ignorada por git); no toca D1.
 
-import { webcrypto as crypto } from 'node:crypto';
-import { writeFileSync } from 'node:fs';
-import { createInterface } from 'node:readline';
+import { webcrypto as crypto, randomInt } from 'node:crypto';
+import { mkdirSync, writeFileSync } from 'node:fs';
+import { createInterface } from 'node:readline/promises';
 
 const PBKDF2_ITERATIONS = 100_000; // debe coincidir con src/lib/crypto.ts
+const LARGO_PASSWORD = 24;
+const ALFABETO = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnpqrstuvwxyz23456789'; // sin 0/O ni 1/l/I
 
 const toBase64 = (bytes) => Buffer.from(bytes).toString('base64');
 
-async function derivar(password, salt, iterations) {
-  const key = await crypto.subtle.importKey('raw', new TextEncoder().encode(password), 'PBKDF2', false, ['deriveBits']);
-  const bits = await crypto.subtle.deriveBits({ name: 'PBKDF2', salt, iterations, hash: 'SHA-256' }, key, 256);
-  return new Uint8Array(bits);
-}
-
 async function hashPassword(password) {
   const salt = crypto.getRandomValues(new Uint8Array(16));
-  const hash = await derivar(password, salt, PBKDF2_ITERATIONS);
-  return `pbkdf2_sha256$${PBKDF2_ITERATIONS}$${toBase64(salt)}$${toBase64(hash)}`;
+  const key = await crypto.subtle.importKey('raw', new TextEncoder().encode(password), 'PBKDF2', false, ['deriveBits']);
+  const bits = await crypto.subtle.deriveBits({ name: 'PBKDF2', salt, iterations: PBKDF2_ITERATIONS, hash: 'SHA-256' }, key, 256);
+  return `pbkdf2_sha256$${PBKDF2_ITERATIONS}$${toBase64(salt)}$${toBase64(new Uint8Array(bits))}`;
 }
 
-// Pide una línea; en una terminal real no muestra lo que escribes.
-function pedir(pregunta) {
-  return new Promise((resolve) => {
-    const rl = createInterface({ input: process.stdin, output: process.stdout, terminal: process.stdin.isTTY });
-    if (process.stdin.isTTY) {
-      rl._writeToOutput = (s) => {
-        if (s.startsWith(pregunta)) process.stdout.write(s);
-        else if (s.includes('\n') || s.includes('\r')) process.stdout.write('\n');
-      };
-    }
-    rl.question(pregunta, (r) => { rl.close(); resolve(r); });
-  });
-}
-
-const [nombre, email, rol = 'admin'] = process.argv.slice(2);
-
-if (!nombre || !email || !['admin', 'agente'].includes(rol)) {
-  console.error('Uso: node scripts/create-admin.mjs "Nombre Apellido" correo@empresa.com [admin|agente]');
-  console.error('(la contraseña se pide después; ya no va como argumento)');
+function salir(mensaje) {
+  console.error(`\n${mensaje} No se creó nada.`);
   process.exit(1);
 }
 
-let password = process.env.CRM_PASSWORD;
-if (!password) {
-  password = await pedir('Contraseña: ');
-  if (process.stdin.isTTY) {
-    const otra = await pedir('Repite la contraseña: ');
-    if (otra !== password) { console.error('\nNo coinciden. No se creó nada.'); process.exit(1); }
-  }
+// Con la salida redirigida (> archivo, | Tee-Object) la contraseña acabaría escrita en disco.
+if (!process.stdin.isTTY || !process.stdout.isTTY) {
+  salir('Ejecútalo directamente en una consola, sin redirigir la entrada ni la salida.');
 }
-if (password.length < 10) { console.error('\nUsa al menos 10 caracteres. No se creó nada.'); process.exit(1); }
+if (process.argv.length > 2) {
+  salir('Este script ya no recibe argumentos: pide el nombre y el correo por consola.');
+}
 
+const rl = createInterface({ input: process.stdin, output: process.stdout });
+const nombre = (await rl.question('Nombre completo: ')).trim();
+const correo = (await rl.question('Correo: ')).trim().toLowerCase();
+rl.close();
+
+if (!nombre || nombre.length > 120) salir('Escribe un nombre de 1 a 120 caracteres.');
+if (correo.length > 200 || !/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(correo)) salir('El correo no es válido.');
+
+const password = Array.from({ length: LARGO_PASSWORD }, () => ALFABETO[randomInt(ALFABETO.length)]).join('');
 const hash = await hashPassword(password);
-const correo = email.toLowerCase().trim();
 const esc = (s) => s.replace(/'/g, "''");
 
-const sql =
-  `INSERT INTO usuario (nombre, email, password_hash, rol) VALUES ` +
-  `('${esc(nombre)}', '${esc(correo)}', '${hash}', '${rol}') ` +
-  `ON CONFLICT(email) DO UPDATE SET nombre = excluded.nombre, password_hash = excluded.password_hash, ` +
-  `rol = excluded.rol, activo = 1;`;
+const sql = `-- Contiene el hash de una contraseña: borra este archivo después de aplicarlo.
+INSERT INTO usuario (nombre, email, password_hash, rol, activo, debe_cambiar_password)
+VALUES ('${esc(nombre)}', '${esc(correo)}', '${hash}', 'admin', 1, 1)
+ON CONFLICT(email) DO UPDATE SET nombre = excluded.nombre, password_hash = excluded.password_hash,
+  rol = excluded.rol, activo = 1, debe_cambiar_password = 1;
 
-const archivo = 'crear-usuario.sql';
-writeFileSync(archivo, sql + '\n', 'utf-8');
+-- Si el usuario ya existía, se cierran todas sus sesiones.
+DELETE FROM sesion WHERE usuario_id = (SELECT id FROM usuario WHERE email = '${esc(correo)}');
+`;
 
-console.log(`\nListo: ${correo} (${rol}), contraseña de ${[...password].length} caracteres. Se creó ${archivo}. Aplícalo con:\n`);
-console.log(`  Local (pruebas):  npx wrangler d1 execute crm-db --local --file=${archivo}`);
-console.log(`  Producción:       npx wrangler d1 execute crm-db --remote --file=${archivo}\n`);
-console.log(`Después borra ${archivo} (contiene el hash de la contraseña).\n`);
+const carpeta = new URL('./salida/', import.meta.url);
+mkdirSync(carpeta, { recursive: true });
+writeFileSync(new URL('crear-admin.sql', carpeta), sql, 'utf-8');
+
+const archivo = 'scripts/salida/crear-admin.sql';
+console.log(`\nSe creó ${archivo} para ${correo} (admin).`);
+console.log('\nContraseña provisional (no se volverá a mostrar; guárdala en tu gestor de contraseñas):\n');
+console.log(`  ${password}\n`);
+console.log('Aplica el archivo desde api/ y bórralo después:\n');
+console.log(`  Local:       npx wrangler d1 execute crm-db --local --file=${archivo}`);
+console.log(`  Producción:  npx wrangler d1 execute crm-db --remote --file=${archivo}`);
+console.log(`  Borrar:      Remove-Item ${archivo}\n`);

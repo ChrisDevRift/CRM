@@ -19,7 +19,6 @@ import {
   r2,
   revertirEstadoPago,
   resumenPagos,
-  hayEconomy,
   ERR_EFECTIVO_ECONOMY,
 } from "../lib/pagos";
 import {
@@ -32,6 +31,7 @@ import {
 } from "../lib/extras";
 import { ERR_WORKER, extrasCotizacion } from "./nueva-reserva";
 import { dineroGrupo, tomarDeStripe, type PoolStripe } from "../lib/reembolsos";
+import { validarCambioPrecio } from "../lib/candado-precio";
 
 type Env = { Bindings: Bindings; Variables: { usuario: UsuarioSesion } };
 
@@ -145,8 +145,14 @@ const CAMPOS: Record<string, (v: unknown) => R> = {
   duracion_min: entero(1, 1440, true),
 };
 
+// PATCH acepta lo mismo menos el estado y el método de pago: esos los decide el sistema según los cobros.
+const {
+  estado_pago: _estadoPago,
+  metodo_pago: _metodoPago,
+  ...CAMPOS_PATCH
+} = CAMPOS;
 const tieneCampo = (campo: string) =>
-  Object.prototype.hasOwnProperty.call(CAMPOS, campo);
+  Object.prototype.hasOwnProperty.call(CAMPOS_PATCH, campo);
 
 // ════════════════════════════════════════════════════════════════════════
 //  Catálogos para los formularios del panel (zonas, vehículos, estados)
@@ -705,6 +711,7 @@ gestionRoutes.post("/:id/accion", requireAuth("reservas.ver"), async (c) => {
   }
 
   let montoNuevo: number | null = null;
+  let motivoPrecio = "";
   if (accion === "confirmar") {
     if (!vacio(body.monto)) {
       const m = numero(0, 1_000_000)(body.monto);
@@ -719,6 +726,17 @@ gestionRoutes.post("/:id/accion", requireAuth("reservas.ver"), async (c) => {
         },
         400,
       );
+    if (montoNuevo !== null && montoNuevo !== Number(r.monto)) {
+      const permitido = await validarCambioPrecio(c.env.DB, {
+        reservaId: id,
+        usuario: u,
+        campos: ["monto"],
+        motivo: body.motivo,
+      });
+      if (!permitido.ok)
+        return c.json({ error: permitido.error }, permitido.status);
+      motivoPrecio = permitido.motivo;
+    }
   }
   if (accion === "completar") {
     const f = await c.env.DB.prepare(
@@ -989,8 +1007,11 @@ gestionRoutes.post("/:id/accion", requireAuth("reservas.ver"), async (c) => {
       if (t.es_venta !== 1) sets.push("es_venta = 1");
       if (t.estado_pago === "no_aplica")
         poner("estado_pago", "no_aplica", "pendiente");
-      if (t.id === id && montoNuevo !== null)
+      if (t.id === id && montoNuevo !== null) {
         poner("monto", t.monto, montoNuevo);
+        if (motivoPrecio)
+          cambios.motivo = { antes: null, despues: motivoPrecio };
+      }
       if (!t.confirmada_at) {
         sets.push("confirmada_por = ?");
         params.push(u.id);
@@ -1108,6 +1129,7 @@ gestionRoutes.post("/:id/accion", requireAuth("reservas.ver"), async (c) => {
 });
 // ── PATCH /reservas/:id ─────────────────────────────────────────────────
 // Edita cualquier campo de la lista blanca y deja constancia en el historial.
+// `motivo` no es un campo de la reserva: solo acompaña a un cambio de precio en un traslado ya pagado.
 gestionRoutes.patch("/:id", requireAuth("reservas.ver"), async (c) => {
   const id = parseInt(c.req.param("id"));
   if (!Number.isFinite(id)) return c.json({ error: "id inválido" }, 400);
@@ -1126,9 +1148,10 @@ gestionRoutes.patch("/:id", requireAuth("reservas.ver"), async (c) => {
   const params: unknown[] = [];
 
   for (const [campo, valor] of Object.entries(body)) {
+    if (campo === "motivo") continue;
     if (!tieneCampo(campo))
       return c.json({ error: `Campo no editable: ${campo}` }, 400);
-    const r = CAMPOS[campo](valor);
+    const r = CAMPOS_PATCH[campo](valor);
     if (!r.ok) return c.json({ error: `${campo}: ${r.error}` }, 400);
     if (r.v === (actual[campo] ?? null)) continue; // no cambió
     cambios[campo] = { antes: actual[campo] ?? null, despues: r.v };
@@ -1137,6 +1160,21 @@ gestionRoutes.patch("/:id", requireAuth("reservas.ver"), async (c) => {
   }
 
   if (!sets.length) return c.json({ status: "ok", cambios: 0 });
+  // Dinero ya cobrado: la regla es la misma para todas las rutas que tocan el precio.
+  const u = c.get("usuario");
+  const tocados = Object.keys(cambios);
+  // El tipo de viaje cambia el costo de las sillas (abajo se recalcula).
+  if (cambios.tipo_viaje && CAMPOS_SILLAS.some((k) => Number(actual[k]) > 0))
+    tocados.push("precio_sillas");
+  const permitido = await validarCambioPrecio(c.env.DB, {
+    reservaId: id,
+    usuario: u,
+    campos: tocados,
+    motivo: body.motivo,
+  });
+  if (!permitido.ok)
+    return c.json({ error: permitido.error }, permitido.status);
+  const motivo = permitido.motivo;
   // El tipo de viaje de un traslado de multi-ruta no se cambia: la estructura es del grupo.
   if (cambios.tipo_viaje && actual.reserva_padre)
     return c.json(
@@ -1204,13 +1242,9 @@ gestionRoutes.patch("/:id", requireAuth("reservas.ver"), async (c) => {
   // Efectivo solo con Premium. Al pasar un traslado a Economy, el "efectivo" pendiente se quita de toda la reserva;
   // si ya hubo cobros en efectivo, no se permite.
   let quitarEfectivo: number[] = [];
-  if (cambios.tarifa || cambios.metodo_pago) {
+  if (cambios.tarifa) {
     const ids = (await resumenPagos(c.env.DB, id))?.ids ?? [id];
-    const economy =
-      final("tarifa") === "economy" || (await hayEconomy(c.env.DB, ids, id));
-    if (economy && cambios.metodo_pago?.despues === "efectivo")
-      return c.json({ error: ERR_EFECTIVO_ECONOMY }, 400);
-    if (cambios.tarifa?.despues === "economy") {
+    if (cambios.tarifa.despues === "economy") {
       const marcas = ids.map(() => "?").join(",");
       const cobrado = await c.env.DB.prepare(
         `SELECT 1 AS si FROM pago WHERE metodo = 'efectivo' AND estado = 'confirmado' AND reserva_id IN (${marcas}) LIMIT 1`,
@@ -1231,14 +1265,13 @@ gestionRoutes.patch("/:id", requireAuth("reservas.ver"), async (c) => {
         .bind(...ids)
         .all<{ id: number }>();
       quitarEfectivo = results.map((x) => x.id);
-      if (quitarEfectivo.includes(id) && !cambios.metodo_pago) {
+      if (quitarEfectivo.includes(id)) {
         cambios.metodo_pago = { antes: "efectivo", despues: null };
         sets.push("metodo_pago = NULL");
       }
       quitarEfectivo = quitarEfectivo.filter((x) => x !== id);
     }
   }
-  const u = c.get("usuario");
   const nuevoEstado = cambios.estado?.despues;
 
   // Una reserva ya confirmada no vuelve a "Nueva".
@@ -1307,7 +1340,11 @@ gestionRoutes.patch("/:id", requireAuth("reservas.ver"), async (c) => {
       id,
       c.get("usuario").id,
       soloEstado ? "estado" : "editada",
-      JSON.stringify(cambios),
+      JSON.stringify(
+        motivo
+          ? { ...cambios, motivo: { antes: null, despues: motivo } }
+          : cambios,
+      ),
     ),
   ];
   for (const otro of quitarEfectivo)

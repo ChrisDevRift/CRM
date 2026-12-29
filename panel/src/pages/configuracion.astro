@@ -104,6 +104,26 @@ import AppLayout from "../layouts/AppLayout.astro";
   :global(.cfg-campo input:disabled) {
     opacity: 0.6;
   }
+  :global(.cfg-recargo) {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: flex-end;
+    gap: 10px;
+    margin-top: 10px;
+  }
+  :global(.cfg-recargo .cfg-campo) {
+    flex: 0 1 150px;
+  }
+  :global(.cfg-recargo .cfg-campo:nth-child(3)) {
+    flex-basis: 90px;
+  }
+  :global(.cfg-recargo input) {
+    width: 100%;
+    box-sizing: border-box;
+  }
+  :global(.cfg-recargo .cfg-link) {
+    padding: 9px 0;
+  }
   :global(.cfg-nota) {
     display: block;
     color: var(--text-muted);
@@ -212,6 +232,102 @@ import AppLayout from "../layouts/AppLayout.astro";
     return e;
   }
 
+  type Recargo = { desde: string; hasta: string; pct: number | string };
+  const fechaCorta = (f: string) =>
+    new Date(f + "T00:00:00Z").toLocaleDateString("es-MX", {
+      timeZone: "UTC",
+      day: "numeric",
+      month: "short",
+      year: "numeric",
+    });
+  // Valor de un ajuste para leerlo: los recargos se guardan como JSON.
+  function legible(clave: string, v: string): string {
+    if (clave !== "precios.recargos_fechas") return v || "—";
+    const lista = JSON.parse(v) as Recargo[];
+    return (
+      lista
+        .map(
+          (r) =>
+            `${fechaCorta(r.desde)}${r.hasta === r.desde ? "" : " al " + fechaCorta(r.hasta)} (+${r.pct}%)`,
+        )
+        .join(", ") || "sin aumentos"
+    );
+  }
+
+  // Lista editable de periodos. `oculto` guarda el valor en JSON; las reglas las valida la API.
+  function editorRecargos(oculto: HTMLInputElement, editable: boolean) {
+    const caja = document.createElement("div");
+    const filas = document.createElement("div");
+    const lista = JSON.parse(oculto.value) as Recargo[];
+    const vacio = texto("p", "Sin aumentos por fecha.", "cfg-nota");
+    const guardar = () => {
+      oculto.value = JSON.stringify(lista);
+      vacio.hidden = lista.length > 0;
+    };
+    const pintar = () => {
+      filas.replaceChildren(
+        ...lista.map((r) => {
+          const fila = document.createElement("div");
+          fila.className = "cfg-recargo";
+          const campo = (k: keyof Recargo, etiqueta: string, tipo: string) => {
+            const label = document.createElement("label");
+            label.className = "cfg-campo";
+            const input = document.createElement("input");
+            input.type = tipo;
+            input.value = String(r[k]);
+            input.disabled = !editable;
+            if (tipo === "number") {
+              input.min = "0";
+              input.max = "100";
+              input.step = "any";
+            }
+            input.addEventListener("input", () => {
+              if (k === "pct") r.pct = input.value === "" ? "" : Number(input.value);
+              else r[k] = input.value;
+              guardar();
+            });
+            label.append(texto("span", etiqueta), input);
+            return label;
+          };
+          fila.append(
+            campo("desde", "Desde", "date"),
+            campo("hasta", "Hasta (incluido)", "date"),
+            campo("pct", "Aumento %", "number"),
+          );
+          if (editable) {
+            const quitar = document.createElement("button");
+            quitar.type = "button";
+            quitar.className = "cfg-link";
+            quitar.textContent = "Quitar";
+            quitar.addEventListener("click", () => {
+              lista.splice(lista.indexOf(r), 1);
+              guardar();
+              pintar();
+            });
+            fila.append(quitar);
+          }
+          return fila;
+        }),
+      );
+    };
+    caja.append(vacio, filas);
+    vacio.hidden = lista.length > 0;
+    pintar();
+    if (editable) {
+      const agregar = document.createElement("button");
+      agregar.type = "button";
+      agregar.className = "cfg-link";
+      agregar.textContent = "+ Agregar periodo";
+      agregar.addEventListener("click", () => {
+        lista.push({ desde: "", hasta: "", pct: "" });
+        guardar();
+        pintar();
+      });
+      caja.append(agregar);
+    }
+    return caja;
+  }
+
   // Devuelve null si salió bien, o el mensaje de error.
   async function enviar(
     cambios: Record<string, string | null>,
@@ -259,7 +375,8 @@ import AppLayout from "../layouts/AppLayout.astro";
       const fila = document.createElement("div");
       fila.className = "cfg-fila";
 
-      const label = document.createElement("label");
+      const esRecargos = it.tipo === "recargos";
+      const label = document.createElement(esRecargos ? "div" : "label");
       label.className = "cfg-campo";
       label.append(
         texto("span", it.etiqueta + (it.unidad ? ` (${it.unidad})` : "")),
@@ -269,6 +386,9 @@ import AppLayout from "../layouts/AppLayout.astro";
         const sel = document.createElement("select");
         sel.append(new Option("No", "false"), new Option("Sí", "true"));
         input = sel;
+      } else if (esRecargos) {
+        input = document.createElement("input");
+        input.type = "hidden";
       } else {
         const campo = document.createElement("input");
         campo.type =
@@ -289,10 +409,12 @@ import AppLayout from "../layouts/AppLayout.astro";
       input.disabled = !it.editable;
       label.append(input);
       fila.append(label);
+      if (esRecargos)
+        fila.append(editorRecargos(input as HTMLInputElement, it.editable));
 
       const notas = [
         it.ayuda,
-        `Por defecto: ${it.defecto === "" ? "—" : it.defecto}`,
+        `Por defecto: ${legible(it.clave, it.defecto)}`,
         it.actualizado
           ? `Modificado el ${fechaLocal(it.actualizado.fecha)}${it.actualizado.por ? " por " + it.actualizado.por : ""}`
           : null,
@@ -310,7 +432,7 @@ import AppLayout from "../layouts/AppLayout.astro";
         r.addEventListener("click", async () => {
           if (
             !confirm(
-              `¿Volver "${it.etiqueta}" a su valor por defecto (${it.defecto || "—"})?`,
+              `¿Volver "${it.etiqueta}" a su valor por defecto (${legible(it.clave, it.defecto)})?`,
             )
           )
             return;
@@ -377,9 +499,13 @@ import AppLayout from "../layouts/AppLayout.astro";
     for (const h of historial) {
       const li = document.createElement("li");
       const antes =
-        h.valor_anterior === null ? "valor por defecto" : h.valor_anterior;
+        h.valor_anterior === null
+          ? "valor por defecto"
+          : legible(h.clave, h.valor_anterior);
       const despues =
-        h.valor_nuevo === null ? "valor por defecto" : h.valor_nuevo;
+        h.valor_nuevo === null
+          ? "valor por defecto"
+          : legible(h.clave, h.valor_nuevo);
       li.textContent = `${fechaLocal(h.created_at)} · ${h.usuario ?? "Sistema"} · ${h.etiqueta}: ${antes} → ${despues}`;
       lista.append(li);
     }
@@ -457,9 +583,14 @@ import AppLayout from "../layouts/AppLayout.astro";
     ];
     if (!d.coincide) {
       lineas.push(
-        `Ajusta TIPO_CAMBIO_MXN (${d.crm.mxn_por_usd}) y TIPO_CAMBIO_CAD (${d.crm.cad_por_usd}) en el worker, o cambia las tasas aquí, para que los precios sean consistentes.`,
+        "Si acabas de cambiar las tasas, espera un minuto y vuelve a verificar. Si sigue igual, el worker está cobrando con sus valores de respaldo.",
       );
     }
+    lineas.push(
+      d.precios_coinciden
+        ? "✓ Los aumentos de precio del worker son los del CRM."
+        : "⚠ El worker todavía no usa los aumentos de precio del CRM. Si acabas de cambiarlos, espera un minuto y vuelve a verificar.",
+    );
     out.replaceChildren(...lineas.map((l) => texto("div", l)));
   });
   el("#probar-correo").addEventListener("click", async () => {

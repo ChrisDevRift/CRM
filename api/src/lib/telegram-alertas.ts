@@ -3,18 +3,17 @@
 // vez por destino (tabla telegram_alerta). Si el envío falla, se reintenta en la siguiente vuelta.
 import type { Bindings } from "../types";
 import { asegurarConfig, cfgBool, cfgNum } from "./config";
-import { enviarTelegram, escHtml } from "./telegram";
+import { enviarPdf, enviarTelegram, escHtml, partir } from "./telegram";
+import { SEP, fechaTg } from "./telegram-formato";
 import { avisoReservaHtml, type TramoAviso } from "./telegram-reserva";
 import { COLS_EXTRAS, SQL_VEHICULO } from "./extras";
 import {
+  cabeceraServicios,
+  datosCotizacion,
   diaCancun,
-  fecha,
   haceTexto,
-  hora12,
   lineasConsumibles,
   lineasServicios,
-  lugar,
-  unir,
   visGrupo,
   type PerfilGrupo,
 } from "./telegram-comandos";
@@ -40,45 +39,132 @@ async function destinos(db: D1Database, categoria: string): Promise<Destino[]> {
   return results;
 }
 
-/** Envía la alerta a un destino si no se le había enviado. `texto` puede devolver null = no hay nada que decir. */
+/**
+ * Envía la alerta a un destino si no se le había enviado. Si son varios mensajes, cada parte enviada se anota:
+ * cuando una falla, la siguiente vuelta sigue desde ahí y no repite las anteriores. `texto` puede devolver null = no hay nada que decir.
+ * Devuelve false si falló el envío.
+ */
 async function enviarUnaVez(
   env: Bindings,
   clave: string,
   d: Destino,
-  texto: () => Promise<string | null>,
-): Promise<void> {
+  texto: () => Promise<string | string[] | null>,
+): Promise<boolean> {
   const k = `${clave}|${d.chat_id}|${d.thread_id}`;
-  const ya = await env.DB.prepare(
-    "SELECT 1 AS x FROM telegram_alerta WHERE clave = ?",
-  )
-    .bind(k)
-    .first();
-  if (ya) return;
+  const enviada = (clave: string) =>
+    env.DB.prepare("SELECT 1 AS x FROM telegram_alerta WHERE clave = ?")
+      .bind(clave)
+      .first();
+  const anotar = (clave: string) =>
+    env.DB.prepare("INSERT OR IGNORE INTO telegram_alerta (clave) VALUES (?)")
+      .bind(clave)
+      .run();
+  if (await enviada(k)) return true;
   const html = await texto();
-  if (html !== null) {
+  const partes =
+    html === null ? [] : typeof html === "string" ? partir([html]) : html;
+  for (const [i, parte] of partes.entries()) {
+    const kp = `${k}|p${i + 1}`;
+    if (partes.length > 1 && (await enviada(kp))) continue;
     const ok = await enviarTelegram(
       env.TELEGRAM_CRM_BOT_TOKEN,
       d.chat_id,
-      html,
+      [parte],
       d.thread_id,
     );
-    if (!ok) return; // se reintenta en la siguiente vuelta
+    if (!ok) return false; // se reintenta en la siguiente vuelta
+    if (partes.length > 1) await anotar(kp);
   }
-  await env.DB.prepare(
-    "INSERT OR IGNORE INTO telegram_alerta (clave) VALUES (?)",
-  )
-    .bind(k)
-    .run();
+  await anotar(k);
+  return true;
+}
+
+const alertasActivas = (env: Bindings) =>
+  cfgBool("telegram.habilitado") &&
+  cfgBool("telegram.alertas_habilitadas") &&
+  !!env.TELEGRAM_CRM_BOT_TOKEN;
+
+const MAX_PARTES_WORKER = 10; // tope por si un aviso trae notas enormes
+
+/**
+ * Alerta que manda el worker de pagos (reserva no registrada, reembolso, disputa…), al tema «sistema».
+ * Los grupos de operación solo reciben `htmlOperacion` (sin montos ni pagos); si no viene, no se les avisa.
+ * "fallo" = algún destino no la recibió: el worker la vuelve a mandar con la misma clave y no se repite en los demás.
+ */
+export async function enviarAlertaWorker(
+  env: Bindings,
+  a: { clave: string; html: string; htmlOperacion: string | null },
+): Promise<"enviada" | "sin_destino" | "fallo"> {
+  await asegurarConfig(env.DB);
+  if (!alertasActivas(env)) return "sin_destino";
+  const dst = (await destinos(env.DB, "sistema")).filter(
+    (d) => d.perfil === "administracion" || a.htmlOperacion,
+  );
+  if (!dst.length) return "sin_destino";
+  let fallo = false;
+  for (const d of dst) {
+    const html = d.perfil === "administracion" ? a.html : a.htmlOperacion!;
+    const ok = await enviarUnaVez(env, `wrk:${a.clave}`, d, async () => {
+      const [primero, ...resto] = html.split(`\n${SEP}\n`);
+      const partes = partir(
+        [primero, ...resto.map((b) => `${SEP}\n${b}`)],
+        /<code>[^<]*<\/code>/.exec(html)?.[0],
+      );
+      return partes.length > MAX_PARTES_WORKER
+        ? [...partes.slice(0, MAX_PARTES_WORKER), "✂️ <i>Aviso recortado: es demasiado largo.</i>"]
+        : partes;
+    });
+    if (!ok) fallo = true;
+  }
+  return fallo ? "fallo" : "enviada";
+}
+
+/**
+ * Voucher en PDF de una reserva del sitio, al tema «reservas». Solo grupos de administración: el voucher trae precios.
+ * No se guarda. Una vez por reserva y destino; "fallo" = el worker lo vuelve a mandar.
+ */
+export async function enviarVoucherWorker(
+  env: Bindings,
+  v: { codigo: string; pdf: ArrayBuffer; etiqueta: string },
+): Promise<"enviada" | "sin_destino" | "fallo"> {
+  if (!alertasActivas(env)) return "sin_destino";
+  const dst = (await destinos(env.DB, "reservas")).filter(
+    (d) => d.perfil === "administracion",
+  );
+  if (!dst.length) return "sin_destino";
+  let fallo = false;
+  for (const d of dst) {
+    const clave = `pdf:${v.codigo}|${d.chat_id}|${d.thread_id}`;
+    const ya = await env.DB.prepare(
+      "SELECT 1 AS x FROM telegram_alerta WHERE clave = ?",
+    )
+      .bind(clave)
+      .first();
+    if (ya) continue;
+    const ok = await enviarPdf(
+      env.TELEGRAM_CRM_BOT_TOKEN!,
+      d.chat_id,
+      v.pdf,
+      `Voucher-${v.codigo}.pdf`,
+      `${escHtml(v.etiqueta)}📄 <b>Voucher</b> · <code>${v.codigo}</code>`,
+      d.thread_id,
+    );
+    if (!ok) {
+      fallo = true;
+      continue;
+    }
+    await env.DB.prepare(
+      "INSERT OR IGNORE INTO telegram_alerta (clave) VALUES (?)",
+    )
+      .bind(clave)
+      .run();
+  }
+  return fallo ? "fallo" : "enviada";
 }
 
 export async function procesarAlertasTelegram(env: Bindings): Promise<void> {
   await asegurarConfig(env.DB);
-  if (
-    !cfgBool("telegram.habilitado") ||
-    !cfgBool("telegram.alertas_habilitadas") ||
-    !env.TELEGRAM_CRM_BOT_TOKEN
-  )
-    return;
+  if (!alertasActivas(env)) return;
   const db = env.DB;
 
   // 1) Cotizaciones sin responder (solo las de las últimas 24 h y nunca las importadas)
@@ -115,10 +201,12 @@ export async function procesarAlertasTelegram(env: Bindings): Promise<void> {
               60_000,
           ),
         );
-        const html =
-          `⏰ <b>Cotización sin responder</b> (hace ${haceTexto(edad)})\n` +
-          `<b>${escHtml(r.codigo)}</b> · ${escHtml(r.nombre)}${r.telefono ? " · 📞 " + escHtml(r.telefono) : ""}\n` +
-          `📍 ${lugar(r.origen)} → ${lugar(r.destino)}\n📅 ${fecha(r.fecha_servicio)} · ${r.pasajeros} pax`;
+        const html = [
+          "⏰ <b>COTIZACIÓN SIN RESPONDER</b>",
+          `⌛ Hace <b>${haceTexto(edad)}</b>`,
+          SEP,
+          ...datosCotizacion(r, { telefono: true }),
+        ].join("\n");
         for (const d of dst)
           await enviarUnaVez(env, `cot:${r.id}`, d, async () => html);
       }
@@ -138,11 +226,14 @@ export async function procesarAlertasTelegram(env: Bindings): Promise<void> {
           const lineas = await lineasServicios(db, dia, visGrupo(d.perfil));
           if (!lineas.length) return null; // sin servicios no se manda nada
           const cons = await lineasConsumibles(db, dia, dia);
-          return unir([
-            `📋 <b>Servicios de mañana</b> · ${fecha(dia)} (${lineas.length})`,
-            ...lineas,
-            ...(cons.length ? ["", "<b>Consumibles</b>", ...cons] : []),
-          ]);
+          return partir(
+            [
+              cabeceraServicios("SERVICIOS DE MAÑANA", dia, lineas.length),
+              ...lineas,
+              ...(cons.length ? [`${SEP}\n🎁 <b>Consumibles</b>`, ...cons] : []),
+            ],
+            escHtml(fechaTg(dia)),
+          );
         });
       }
     }
@@ -152,7 +243,9 @@ export async function procesarAlertasTelegram(env: Bindings): Promise<void> {
 
   // 3) Correos que fallaron definitivamente
   try {
-    const dst = await destinos(db, "sistema");
+    const dst = (await destinos(db, "sistema")).filter(
+      (d) => d.perfil === "administracion",
+    );
     if (dst.length) {
       const { results } = await db
         .prepare(
@@ -169,11 +262,15 @@ export async function procesarAlertasTelegram(env: Bindings): Promise<void> {
           codigo: string | null;
         }>();
       for (const n of results) {
-        const html =
-          `⚠️ <b>Correo fallido</b>: ${escHtml(EVENTOS[n.evento] ?? n.evento)}\n` +
-          `Para ${escHtml(n.destinatario)}${n.codigo ? " · reserva <b>" + escHtml(n.codigo) + "</b>" : ""}\n` +
-          `<code>${escHtml((n.ultimo_error ?? "sin detalle").slice(0, 200))}</code>\n` +
-          `Se puede reintentar desde Notificaciones en el panel.`;
+        const html = [
+          "⚠️ <b>CORREO FALLIDO</b>",
+          `📨 ${escHtml(EVENTOS[n.evento] ?? n.evento)}`,
+          SEP,
+          `✉️ ${escHtml(n.destinatario)}`,
+          ...(n.codigo ? [`🔖 <code>${escHtml(n.codigo)}</code>`] : []),
+          `<blockquote>${escHtml(n.ultimo_error ?? "Sin detalle")}</blockquote>`,
+          "🔁 <i>Se puede reintentar desde Notificaciones en el panel.</i>",
+        ].join("\n");
         for (const d of dst)
           await enviarUnaVez(env, `mail:${n.id}`, d, async () => html);
       }
@@ -203,14 +300,17 @@ export async function procesarAlertasTelegram(env: Bindings): Promise<void> {
         }>();
       for (const c of results) {
         const n = c.calificacion ?? 0;
-        const html =
-          `⭐ <b>Nuevo comentario por moderar</b>\n${"★".repeat(n)}${"☆".repeat(5 - n)} · ${escHtml(c.nombre_mostrado ?? "—")} · <b>${escHtml(c.codigo)}</b>\n` +
-          (c.texto
-            ? `“${escHtml(c.texto.slice(0, 250))}${c.texto.length > 250 ? "…" : ""}”\n`
-            : "") +
-          (c.consentimiento
-            ? "Autorizó publicarlo."
-            : "No autorizó publicarlo (uso interno).");
+        const html = [
+          "💬 <b>COMENTARIO POR MODERAR</b>",
+          `${"⭐".repeat(n)} <b>${n}/5</b>`,
+          SEP,
+          `👤 <b>${escHtml(c.nombre_mostrado ?? "—")}</b>`,
+          `🔖 <code>${escHtml(c.codigo)}</code>`,
+          ...(c.texto ? [`<blockquote>${escHtml(c.texto)}</blockquote>`] : []),
+          c.consentimiento
+            ? "✅ Autorizó publicarlo"
+            : "🔒 No autorizó publicarlo (uso interno)",
+        ].join("\n");
         for (const d of dst)
           await enviarUnaVez(env, `com:${c.id}`, d, async () => html);
       }
@@ -240,10 +340,11 @@ export async function procesarAlertasTelegram(env: Bindings): Promise<void> {
           telefono: string | null;
         }>();
       for (const r of results) {
-        const html =
-          `📝 <b>Nueva cotización</b> · <b>${escHtml(r.codigo)}</b>\n` +
-          `👤 ${escHtml(r.nombre)}${r.telefono ? " · 📞 " + escHtml(r.telefono) : ""}\n` +
-          `📍 ${lugar(r.origen)} → ${lugar(r.destino)}\n📅 ${fecha(r.fecha_servicio)} · ${r.pasajeros} pax`;
+        const html = [
+          "📝 <b>NUEVA COTIZACIÓN</b>",
+          SEP,
+          ...datosCotizacion(r, { telefono: true }),
+        ].join("\n");
         for (const d of dst)
           await enviarUnaVez(env, `cotn:${r.id}`, d, async () => html);
       }

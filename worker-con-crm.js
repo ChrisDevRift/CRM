@@ -28,9 +28,11 @@
  *      PAYPAL_ENABLED         "false" para apagar PayPal sin borrar su código
  *      PAYPAL_BASE_URL        por defecto https://api-m.paypal.com (producción)
  *    KV (bindings): RATE_LIMIT_KV, FAILED_BOOKINGS_KV
+ *    TIPO_CAMBIO_MXN, TIPO_CAMBIO_CAD, PREMIUM_PCT y RECARGOS_FECHAS se configuran en el CRM (Configuración →
+ *      Tipo de cambio y Precios del sitio). Estas variables ya son opcionales: solo se usan si el CRM no responde y nunca se han podido leer sus valores.
  *    Recargos: RECARGOS_FECHAS = [{"desde":"2026-12-31","hasta":"2027-01-01","pct":10}] (por fecha del servicio)
  *    Tarifas: PREMIUM_PCT = % que se suma al precio de lista para la tarifa Premium (ej. 15).
- *      Sin la variable (o 0) solo existe Economy y el Worker rechaza "premium".
+ *      Con 0 solo existe Economy y el Worker rechaza "premium".
  *    CRM (opcionales): CRM_API_URL, CRM_API_TOKEN, binding CRM_SERVICE,
  *      CRM_MULTI_MODE = split (por defecto: un registro por tramo, código -1, -2…) | single (un registro con "tramos")
  *
@@ -42,6 +44,10 @@
  *    paid:paypal:<código>     pago PayPal recibido, pendiente de conciliar
  *    cors:<origen>            origen no permitido que intentó llamar (7 días)
  *    alert:*                  marcas para no repetir alertas
+ *    avisocrm:<ts>:<clave>    alerta pendiente de entregar al bot de Telegram del CRM (2 días)
+ *    crmprecios               último tipo de cambio y aumentos leídos del CRM (respaldo si no responde)
+ *    crmprecios_falla         desde cuándo no se pueden leer del CRM (1 h)
+ *    pdfcrm:<ts>:<código>     voucher pendiente de entregar al bot de Telegram del CRM (2 días)
  *  V = venta · C = cotización (así una cotización ya no bloquea a la venta)
  * ══════════════════════════════════════════════════════════════════
  */
@@ -592,7 +598,7 @@ export default {
           env,
           "alert:worker_exception",
           600,
-          `🚨 Excepción no controlada en el Worker (${new URL(request.url).pathname}): ${String(e).slice(0, 300)}`,
+          `🚨 <b>EXCEPCIÓN NO CONTROLADA EN EL WORKER</b>\n\n📍 Ruta: <code>${_escH(new URL(request.url).pathname)}</code>\n<blockquote>${_escH(String(e).slice(0, 300))}</blockquote>`,
         ),
       );
       return _error(cors, 500, "Internal error");
@@ -633,17 +639,15 @@ async function handleFetch(request, env, ctx, corsHeaders) {
 
   // /config → tipos de cambio
   if (url.pathname === "/config" && request.method === "GET") {
-    const tcMXN = parseFloat(env.TIPO_CAMBIO_MXN) || 18.5;
-    const tcCAD = parseFloat(env.TIPO_CAMBIO_CAD) || 1.38;
-    const premiumPct = _premiumPct(env); // 0 = sin tarifa Premium
-    const recargos = _recargosEnv(env).reglas; // recargos por fecha (el sitio los aplica igual)
+    // premiumPct: 0 = sin tarifa Premium · recargos por fecha (el sitio los aplica igual)
+    const { tcMXN, tcCAD, premiumPct, reglas: recargos } = await _ajustesPrecio(env, ctx);
     return new Response(JSON.stringify({ tcMXN, tcCAD, premiumPct, recargos }), {
       status: 200,
       headers: {
         ...corsHeaders,
         ..._securityHeaders,
         "Content-Type": "application/json",
-        "Cache-Control": "public, max-age=300",
+        "Cache-Control": "public, max-age=60", // corto: el admin puede cambiar los aumentos en el CRM
       },
     });
   }
@@ -717,7 +721,7 @@ async function handleFetch(request, env, ctx, corsHeaders) {
   if (url.pathname === "/check-payment")
     return handleCheckPayment(request, env, corsHeaders);
   if (url.pathname === "/calculate-price")
-    return handleCalculatePrice(request, env, corsHeaders);
+    return handleCalculatePrice(request, env, ctx, corsHeaders);
   if (url.pathname === "/send-to-sheet")
     return handleSendToSheet(request, env, ctx, corsHeaders);
   if (url.pathname === "/stripe-webhook")
@@ -865,12 +869,10 @@ async function handleSendToSheet(request, env, ctx, corsHeaders) {
 
   if (softFixes.length) {
     _log("soft_validation_fix", { codigo, fixes: softFixes });
-    ctx.waitUntil(
-      _telegram(
-        env,
-        `ℹ️ Reserva ${codigo} aceptada con campos corregidos: ${softFixes.join(", ")}.\nRevisa los datos con el cliente.`,
-      ),
-    );
+    const aviso =
+      `ℹ️ <b>RESERVA ACEPTADA CON CAMPOS CORREGIDOS</b>\n\n🔖 <code>${_escH(codigo)}</code>\n` +
+          `${softFixes.map((f) => `• ${_escH(f)}`).join("\n")}\n\n👉 <i>Revisa los datos con el cliente.</i>`;
+    ctx.waitUntil(_telegram(env, aviso, { html: true, operacion: esVenta && aviso }));
   }
 
   // 1) Respaldo ANTES de procesar: si el Worker muere a mitad, el cron lo recupera
@@ -978,8 +980,13 @@ async function procesarReserva(env, body, opts = {}) {
       await _telegram(
         env,
         `${_escH(cab)}${titulo}\n\n${_detalleReservaHTML(body)}`,
-        { html: true },
+        { html: true, soloWorker: true }, // el CRM ya avisa por su cuenta de cada reserva nueva
       );
+      // …pero si allá se avisó del fallo, hay que decir que ya se resolvió
+      if (pend && pend.alerted) {
+        const resuelto = `✅ <b>${_titulo(body)} RECUPERADA</b>\n\n🔖 <code>${_escH(id)}</code>\nYa quedó registrada en el Sheet; no hay que hacer nada.`;
+        await _alertaCrm(env, resuelto, esVenta && resuelto);
+      }
       // El voucher en PDF justo debajo del aviso (si el navegador del cliente lo mandó)
       if (esVenta && body.pdfBase64) await _telegramPdf(env, body.pdfBase64, id);
       if (esVenta) await _avisoWhatsApp(env, body, mismoDia);
@@ -995,12 +1002,11 @@ async function procesarReserva(env, body, opts = {}) {
         lastError,
       });
       await _kvDelete(kv, pendingKey);
-      await _telegram(
-        env,
-        `⚠️ VERIFICAR EN EL SHEET — ${_titulo(body)} ${id}\n\n${_detalleReserva(body)}\n\n` +
-          `Apps Script respondió "duplicado" después de un fallo, así que no sé si la fila se escribió. ` +
-          `Búscala en el Sheet; si no está, regístrala a mano.`,
-      );
+      const aviso = (dinero) =>
+        `⚠️ <b>VERIFICAR EN EL SHEET</b>\n${_titulo(body)} <code>${_escH(id)}</code>\n\n${_detalleReservaHTML(body, dinero)}\n${_TG_SEP}\n` +
+          `Apps Script respondió "duplicado" después de un fallo, así que no sé si la fila se escribió.\n` +
+          `👉 <i>Búscala en el Sheet; si no está, regístrala a mano.</i>`;
+      await _telegram(env, aviso(true), { html: true, operacion: esVenta && aviso(false) });
       return "uncertain";
     }
 
@@ -1025,11 +1031,10 @@ async function procesarReserva(env, body, opts = {}) {
         lastError,
       });
       await _kvDelete(kv, pendingKey);
-      await _telegram(
-        env,
-        `🚨 ${_titulo(body)} NO REGISTRADA DEFINITIVAMENTE (${total} intentos)\n\n${_detalleReserva(body)}\n\n` +
-          `Motivo: ${lastError}\nContacta al cliente y regístrala a mano.`,
-      );
+      const aviso = (dinero) =>
+        `🚨 <b>${_titulo(body)} NO REGISTRADA DEFINITIVAMENTE</b>\n🔁 ${total} intentos\n\n${_detalleReservaHTML(body, dinero)}\n${_TG_SEP}\n` +
+          `❌ <b>Motivo:</b>\n<blockquote>${_escH(lastError)}</blockquote>\n👉 <i>Contacta al cliente y regístrala a mano.</i>`;
+      await _telegram(env, aviso(true), { html: true, operacion: esVenta && aviso(false) });
       return "failed_final";
     }
 
@@ -1037,14 +1042,14 @@ async function procesarReserva(env, body, opts = {}) {
     pend.alerted = true;
     const guardada = await _kvPut(kv, pendingKey, pend, PENDING_TTL);
     if (primeraAlerta) {
-      await _telegram(
-        env,
-        `⚠️ ${_titulo(body)} NO REGISTRADA EN EL SHEET\n\n${_detalleReserva(body)}\n\nMotivo: ${lastError}\n\n` +
+      const aviso = (dinero) =>
+        `⚠️ <b>${_titulo(body)} NO REGISTRADA EN EL SHEET</b>\n\n${_detalleReservaHTML(body, dinero)}\n${_TG_SEP}\n` +
+          `❌ <b>Motivo:</b>\n<blockquote>${_escH(lastError)}</blockquote>\n` +
           (guardada
-            ? `El Worker la reintentará solo cada ~5 min (hasta ${MAX_TOTAL_ATTEMPTS} intentos). ` +
-              `Si se recupera te llegará un aviso "RECUPERADA".`
-            : `⚠️ NO se pudo guardar respaldo en KV. Contacta al cliente y regístrala a mano.`),
-      );
+            ? `🔁 <i>El Worker la reintentará solo cada ~5 min (hasta ${MAX_TOTAL_ATTEMPTS} intentos). ` +
+              `Si se recupera te llegará un aviso "RECUPERADA".</i>`
+            : `🚨 <b>NO se pudo guardar respaldo en KV.</b> Contacta al cliente y regístrala a mano.`);
+      await _telegram(env, aviso(true), { html: true, operacion: esVenta && aviso(false) });
     }
     return "failed_retrying";
   } catch (e) {
@@ -1069,11 +1074,10 @@ async function procesarReserva(env, body, opts = {}) {
       },
       PENDING_TTL,
     );
-    await _telegram(
-      env,
-      `🚨 ERROR INESPERADO procesando ${_titulo(body)} ${id}\n\n${_detalleReserva(body)}\n\n${String(e).slice(0, 300)}\n` +
-        `Quedó en la cola; el cron la reintentará.`,
-    );
+    const aviso = (dinero) =>
+      `🚨 <b>ERROR INESPERADO</b>\nProcesando ${_titulo(body)} <code>${_escH(id)}</code>\n\n${_detalleReservaHTML(body, dinero)}\n${_TG_SEP}\n` +
+        `<blockquote>${_escH(String(e).slice(0, 300))}</blockquote>\n🔁 <i>Quedó en la cola; el cron la reintentará.</i>`;
+    await _telegram(env, aviso(true), { html: true, operacion: esVenta && aviso(false) });
     return "exception";
   }
 }
@@ -1550,12 +1554,14 @@ async function crmReembolso(env, datos) {
     if (r.resultado === "registrado")
       await _telegram(
         env,
-        `💸 REEMBOLSO EN STRIPE registrado en el CRM\nReserva: ${datos.codigo}\nReembolsado: ${datos.monto} ${datos.moneda}\nSi corresponde, cancela la reserva en el CRM.`,
+        `💸 <b>REEMBOLSO EN STRIPE</b>\n✅ Registrado en el CRM\n\n🔖 <code>${_escH(datos.codigo)}</code>\n💰 Reembolsado: <b>${_escH(datos.monto)} ${_escH(datos.moneda)}</b>\n\n👉 <i>Si corresponde, cancela la reserva en el CRM.</i>`,
+        { html: true },
       );
     else if (r.resultado === "sin_asignar")
       await _telegram(
         env,
-        `⚠️ REEMBOLSO EN STRIPE SIN ASIGNAR\nReserva: ${datos.codigo} (varios traslados)\nReembolsado: ${datos.monto} ${datos.moneda}\nCancela el traslado que corresponda en el CRM con «Solo registrar».`,
+        `⚠️ <b>REEMBOLSO EN STRIPE SIN ASIGNAR</b>\n\n🔖 <code>${_escH(datos.codigo)}</code> · varios traslados\n💰 Reembolsado: <b>${_escH(datos.monto)} ${_escH(datos.moneda)}</b>\n\n👉 <i>Cancela el traslado que corresponda en el CRM con «Solo registrar».</i>`,
+        { html: true },
       );
     // "ya_registrado": salió del propio CRM, no hay nada que avisar.
   } catch (e) {
@@ -1563,7 +1569,7 @@ async function crmReembolso(env, datos) {
       env,
       `alert:crm_reembolso:${datos.cobro}:${datos.monto}`,
       3600,
-      `🚨 No se pudo avisar al CRM de un reembolso de Stripe (${datos.codigo}, ${datos.monto} ${datos.moneda}): ${String(e).slice(0, 150)}. Regístralo a mano.`,
+      `🚨 <b>REEMBOLSO DE STRIPE SIN AVISAR AL CRM</b>\n\n🔖 <code>${_escH(datos.codigo)}</code>\n💰 Reembolsado: <b>${_escH(datos.monto)} ${_escH(datos.moneda)}</b>\n<blockquote>${_escH(String(e).slice(0, 150))}</blockquote>\n👉 <i>No se pudo avisar al CRM: regístralo a mano.</i>`,
     );
   }
 }
@@ -1595,7 +1601,8 @@ async function crmSync(env, body, opts = {}) {
         if (prev.alerted)
           await _telegram(
             env,
-            `🔁 CRM: ${_titulo(body)} ${id} ya quedó guardada en el CRM (intento ${attempts}).`,
+            `✅ <b>${_titulo(body)} YA GUARDADA EN EL CRM</b>\n\n🔖 <code>${_escH(id)}</code>\n🔁 Intento ${attempts}`,
+            { html: true },
           );
       }
       return "ok";
@@ -1607,8 +1614,8 @@ async function crmSync(env, body, opts = {}) {
         env,
         "alert:crm_auth",
         3600,
-        `🚨 El CRM rechazó el token del Worker (HTTP ${r.status}). Revisa que CRM_API_TOKEN sea igual en el Worker y en el CRM. ` +
-          `Sheet y correos siguen funcionando; las reservas se reintentan solas hacia el CRM.`,
+        `🚨 <b>EL CRM RECHAZÓ EL TOKEN DEL WORKER</b>\n\n❌ HTTP ${r.status}\n👉 Revisa que <code>CRM_API_TOKEN</code> sea igual en el Worker y en el CRM.\n\n` +
+          `<i>Sheet y correos siguen funcionando; las reservas se reintentan solas hacia el CRM.</i>`,
       );
     }
 
@@ -1629,11 +1636,10 @@ async function crmSync(env, body, opts = {}) {
         FAILED_TTL,
       );
       if (prev) await _kvDelete(kv, key);
-      await _telegram(
-        env,
-        `🚨 CRM: ${_titulo(body)} ${id} NO se pudo guardar en el CRM (${r.error}).\n` +
-          `Sheet y correos no se afectan. Quedó en crmfailed:* para registrarla en el CRM a mano.`,
-      );
+      const aviso =
+        `🚨 <b>${_titulo(body)} NO GUARDADA EN EL CRM</b>\n\n🔖 <code>${_escH(id)}</code>\n<blockquote>${_escH(r.error)}</blockquote>\n` +
+          `👉 Regístrala en el CRM a mano (quedó en <code>crmfailed:*</code>).\n<i>Sheet y correos no se afectan.</i>`;
+      await _telegram(env, aviso, { html: true, operacion: tipo === "V" && aviso });
       return "failed_final";
     }
 
@@ -1656,10 +1662,11 @@ async function crmSync(env, body, opts = {}) {
     if (!authError && !(prev && prev.alerted)) {
       await _telegram(
         env,
-        `⚠️ CRM: ${_titulo(body)} ${id} no se guardó en el CRM (${r.error}).\n` +
+        `⚠️ <b>${_titulo(body)} PENDIENTE DE GUARDAR EN EL CRM</b>\n\n🔖 <code>${_escH(id)}</code>\n<blockquote>${_escH(r.error)}</blockquote>\n` +
           (guardada
-            ? `Se reintenta sola cada ~5 min. Sheet y correos no se afectan.`
-            : `⚠️ Tampoco se pudo guardar en KV: regístrala en el CRM a mano.`),
+            ? `🔁 <i>Se reintenta sola cada ~5 min. Sheet y correos no se afectan.</i>`
+            : `🚨 <b>Tampoco se pudo guardar en KV:</b> regístrala en el CRM a mano.`),
+        { html: true },
       );
     }
     return "failed_retrying";
@@ -1732,6 +1739,9 @@ async function cronTick(env) {
   }
   // 1b) Reintentos hacia el CRM
   await crmCronRetry(env, kv, now);
+  // 1c) Alertas y vouchers que no se pudieron entregar al bot del CRM
+  await _reintentarAlertasCrm(env, kv, now);
+  await _reintentarVouchersCrm(env, kv);
   // 2) Conciliación de pagos PayPal (pagó pero no hay reserva registrada)
   if (_paypalEnabled(env)) {
     const paidKeys = await _listKeys(kv, "paid:paypal:", 50);
@@ -1752,9 +1762,10 @@ async function cronTick(env) {
         await _kvPut(kv, name, rec, PAID_TTL);
         await _telegram(
           env,
-          `🚨 PAGO DE PAYPAL SIN RESERVA REGISTRADA\n\nCódigo: ${rec.code || "(sin código)"}\n` +
-            `Monto: ${rec.amount || "?"} ${rec.currency || ""}\nOrden: ${rec.orderID || "?"}\n\n` +
-            `PayPal confirmó el cobro pero el sitio no registró la reserva. Contacta al cliente y regístrala a mano.`,
+          `🚨 <b>PAGO DE PAYPAL SIN RESERVA REGISTRADA</b>\n\n🔖 <code>${_escH(rec.code || "(sin código)")}</code>\n` +
+            `💰 <b>${_escH(rec.amount || "?")} ${_escH(rec.currency || "")}</b>\n🧾 Orden: <code>${_escH(rec.orderID || "?")}</code>\n\n` +
+            `PayPal confirmó el cobro pero el sitio no registró la reserva.\n👉 <i>Contacta al cliente y regístrala a mano.</i>`,
+          { html: true },
         );
       }
     }
@@ -1871,10 +1882,10 @@ async function handleStripeWebhook(request, env, ctx) {
         env,
         `alert:nometa:${session.id || "sin-id"}`,
         7 * 24 * 3600,
-        `⚠️ PAGO EN STRIPE SIN DATOS DE RESERVA\n` +
-          `Sesión: ${session.id || "N/A"}\nMonto: ${monto}\nModo: ${event.livemode ? "REAL" : "PRUEBA"}\n\n` +
-          `No se registró nada (ni Sheet, ni correos). Revisa este pago en el Dashboard de Stripe; ` +
-          `si es un cliente real, regístralo a mano.`,
+        `⚠️ <b>PAGO EN STRIPE SIN DATOS DE RESERVA</b>\n\n` +
+          `💰 <b>${_escH(monto)}</b>\n${event.livemode ? "🟢 Modo: <b>REAL</b>" : "🧪 Modo: <b>PRUEBA</b>"}\n🧾 Sesión: <code>${_escH(session.id || "N/A")}</code>\n\n` +
+          `No se registró nada (ni Sheet, ni correos).\n👉 <i>Revisa este pago en el Dashboard de Stripe; ` +
+          `si es un cliente real, regístralo a mano.</i>`,
       );
       return new Response("OK", { status: 200 });
     }
@@ -1923,7 +1934,7 @@ async function handleStripeWebhook(request, env, ctx) {
           env,
           `alert:refund_nometa:${ch.id}`,
           7 * 24 * 3600,
-          `⚠️ REEMBOLSO EN STRIPE SIN CÓDIGO DE RESERVA\nCobro: ${ch.id}\nReembolsado: ${monto} ${moneda}\nRegístralo a mano en el CRM.`,
+          `⚠️ <b>REEMBOLSO EN STRIPE SIN CÓDIGO DE RESERVA</b>\n\n💰 Reembolsado: <b>${monto} ${_escH(moneda)}</b>\n🧾 Cobro: <code>${_escH(ch.id)}</code>\n\n👉 <i>Regístralo a mano en el CRM.</i>`,
         ),
       );
     } else {
@@ -1938,7 +1949,7 @@ async function handleStripeWebhook(request, env, ctx) {
         env,
         `alert:dispute:${d.id}`,
         30 * 24 * 3600,
-        `🚨 DISPUTA (CONTRACARGO) EN STRIPE\nCobro: ${d.charge}\nMonto: ${(d.amount || 0) / 100} ${String(d.currency || "").toUpperCase()}\nMotivo: ${d.reason}\nResponde en el Dashboard de Stripe antes de la fecha límite.`,
+        `🚨 <b>DISPUTA (CONTRACARGO) EN STRIPE</b>\n\n💰 <b>${(d.amount || 0) / 100} ${_escH(String(d.currency || "").toUpperCase())}</b>\n❓ Motivo: ${_escH(d.reason)}\n🧾 Cobro: <code>${_escH(d.charge)}</code>\n\n👉 <b>Responde en el Dashboard de Stripe antes de la fecha límite.</b>`,
       ),
     );
   }
@@ -2060,7 +2071,8 @@ async function handlePayPalWebhook(request, env, ctx) {
       ctx.waitUntil(
         _telegram(
           env,
-          `⚠️ PAGO DE PAYPAL REVERTIDO / DISPUTA\nReserva: ${customId || "(sin código)"}\nMonto: ${amount} ${currency}\nOrden: ${orderID}`,
+          `⚠️ <b>PAGO DE PAYPAL REVERTIDO / DISPUTA</b>\n\n🔖 <code>${_escH(customId || "(sin código)")}</code>\n💰 <b>${_escH(amount)} ${_escH(currency)}</b>\n🧾 Orden: <code>${_escH(orderID)}</code>`,
+          { html: true },
         ),
       );
       break;
@@ -2162,8 +2174,8 @@ async function handleProcessPayment(request, env, ctx, corsHeaders) {
         env,
         "alert:paypal_disabled",
         3600,
-        "⚠️ Alguien intentó pagar con PayPal pero PayPal está deshabilitado en el Worker. " +
-          "Revisa si el sitio o el chatbot aún lo ofrecen.",
+        "⚠️ <b>INTENTO DE PAGO CON PAYPAL</b>\n\nAlguien intentó pagar con PayPal, pero está deshabilitado en el Worker.\n" +
+          "👉 <i>Revisa si el sitio o el chatbot aún lo ofrecen.</i>",
       ),
     );
     return _error(corsHeaders, 503, "PayPal is currently unavailable");
@@ -2185,7 +2197,7 @@ async function handleProcessPayment(request, env, ctx, corsHeaders) {
           env,
           "alert:price_secret",
           3600,
-          "🚨 Falta la variable PRICE_SECRET en el Worker: no se pueden cobrar reservas.",
+          "🚨 <b>NO SE PUEDEN COBRAR RESERVAS</b>\n\nFalta la variable <code>PRICE_SECRET</code> en el Worker.",
         ),
       );
       return _error(corsHeaders, 500, "Server misconfigured");
@@ -2251,7 +2263,7 @@ async function handleProcessPayment(request, env, ctx, corsHeaders) {
   // Recargo por fecha: lo que se cotizó (token) debe coincidir con las fechas reales de la reserva.
   // Evita cotizar un día normal y pagar con fecha de temporada alta (o un sitio viejo sin fecha).
   if (_needsToken) {
-    const _reglasR = await _recargosAviso(env);
+    const { reglas: _reglasR } = await _ajustesPrecio(env, ctx);
     const _tokR = await _verifyToken(env.PRICE_SECRET, priceToken);
     const _mal = tramosPago
       ? tramosPago.some((t, i) => _recargoPct(_reglasR, t.fecha) !== (Number(((_tokR.tramos || [])[i] || {}).rec) || 0))
@@ -2678,9 +2690,9 @@ async function _crmCouponFetch(env, path, init = {}) {
       ...(init.headers || {}),
       Authorization: `Bearer ${env.CRM_API_TOKEN || ""}`,
     },
-    signal: AbortSignal.timeout(
-      _envInt(env.COUPON_CRM_TIMEOUT_MS, COUPON_CRM_TIMEOUT_MS),
-    ),
+    signal:
+      init.signal ||
+      AbortSignal.timeout(_envInt(env.COUPON_CRM_TIMEOUT_MS, COUPON_CRM_TIMEOUT_MS)),
   };
   return env.CRM_SERVICE ? env.CRM_SERVICE.fetch(url, opts) : fetch(url, opts);
 }
@@ -2692,8 +2704,8 @@ async function _crmCouponFailed(env, status, error) {
       env,
       "alert:coupon_crm_auth",
       3600,
-      `🚨 El CRM rechazó el token al validar cupones (HTTP ${status}). Revisa CRM_API_TOKEN. ` +
-        `Mientras tanto se usa el respaldo VALID_COUPONS.`,
+      `🚨 <b>EL CRM RECHAZÓ EL TOKEN AL VALIDAR CUPONES</b>\n\n❌ HTTP ${status}\n👉 Revisa <code>CRM_API_TOKEN</code>.\n\n` +
+        `<i>Mientras tanto se usa el respaldo</i> <code>VALID_COUPONS</code>.`,
     );
   }
 }
@@ -2962,7 +2974,99 @@ function _prefijoExtras(notas) {
   return out.join(" · ");
 }
 
+// ── Tipo de cambio y aumentos de precio (Premium y fechas especiales) ──
+// Los decide el administrador en el CRM (Configuración → Tipo de cambio y Precios del sitio). Orden:
+//   1) CRM (se recuerda 30 s)   2) lo último que se leyó del CRM (memoria o KV)
+//   3) las variables del Worker o, si no existen, PRECIOS_DEFECTO (y llega un aviso)
+// En el caso 3 el tipo de cambio es el MÁS ALTO entre la variable y el valor por defecto, para no cobrar de menos.
+// premiumPct y recargos deben ser los mismos que los valores por defecto de api/src/lib/config.ts
+const PRECIOS_DEFECTO = {
+  tcMXN: 19.5, // tasas de producción en dic 2026
+  tcCAD: 1.46,
+  premiumPct: 15,
+  recargos: '[{"desde":"2026-12-31","hasta":"2027-01-01","pct":10}]',
+};
+const PRECIOS_CACHE_MS = 30000;
+const PRECIOS_KV = "crmprecios";
+// Una tasa fuera de estos límites es un error de captura: se ignora y se sigue con la última buena.
+const TC_RANGO = { tcMXN: [10, 40], tcCAD: [1, 2.5] };
+const _tcOk = (k, n) => typeof n === "number" && n >= TC_RANGO[k][0] && n <= TC_RANGO[k][1];
+const _preciosTxt = (a) => JSON.stringify([a.tcMXN, a.tcCAD, a.premiumPct, a.reglas]);
+let _preciosMem = null; // { tcMXN, tcCAD, premiumPct, reglas, hasta, delCrm }
+
+async function _ajustesPrecio(env, ctx) {
+  if (_preciosMem && Date.now() < _preciosMem.hasta) return _preciosMem;
+  const recordar = (a, delCrm) =>
+    (_preciosMem = {
+      tcMXN: a.tcMXN,
+      tcCAD: a.tcCAD,
+      premiumPct: a.premiumPct,
+      reglas: a.reglas,
+      hasta: Date.now() + PRECIOS_CACHE_MS,
+      delCrm,
+    });
+  const kv = env.FAILED_BOOKINGS_KV;
+
+  if (env.CRM_API_URL) {
+    try {
+      const res = await _crmCouponFetch(env, "/config/precios");
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      const d = await res.json();
+      const pct = d.premium_pct;
+      if (typeof pct !== "number" || !(pct >= 0 && pct <= 100)) throw new Error("premium_pct inválido");
+      if (!_tcOk("tcMXN", d.tc_mxn) || !_tcOk("tcCAD", d.tc_cad)) throw new Error("tipo de cambio inválido");
+      const a = { tcMXN: d.tc_mxn, tcCAD: d.tc_cad, premiumPct: pct, reglas: _leerRecargos(d.recargos) };
+      const nuevo = !_preciosMem || !_preciosMem.delCrm || _preciosTxt(_preciosMem) !== _preciosTxt(a);
+      if (nuevo) ctx.waitUntil(_guardarPreciosKv(kv, a));
+      return recordar(a, true);
+    } catch (e) {
+      _log("crm_precios_error", { error: String(e).slice(0, 150) });
+    }
+    const g = _preciosMem && _preciosMem.delCrm ? _preciosMem : await _kvGetJSON(kv, PRECIOS_KV);
+    if (g && Array.isArray(g.reglas) && _tcOk("tcMXN", g.tcMXN) && _tcOk("tcCAD", g.tcCAD)) {
+      ctx.waitUntil(_avisoPreciosCopia(env, g));
+      return recordar(g, true);
+    }
+  }
+
+  const tc = {
+    tcMXN: Math.max(parseFloat(env.TIPO_CAMBIO_MXN) || 0, PRECIOS_DEFECTO.tcMXN),
+    tcCAD: Math.max(parseFloat(env.TIPO_CAMBIO_CAD) || 0, PRECIOS_DEFECTO.tcCAD),
+  };
+  const r = _recargosEnv(env);
+  if (r.error) {
+    _log("recargos_config_error", { error: r.error });
+    ctx.waitUntil(_alertOnce(env, "alert:recargos_config", 3600,
+      "⚠️ <b>RECARGOS POR FECHA DESACTIVADOS</b>\n\nEl CRM no respondió y la variable <code>RECARGOS_FECHAS</code> del Worker está mal escrita, así que no se está aplicando ningún aumento.\n<blockquote>" +
+        _escH(r.error.slice(0, 200)) + "</blockquote>\n👉 <i>Revísala en Cloudflare → Worker → Settings → Variables and Secrets.</i>"));
+  } else if (env.CRM_API_URL) {
+    ctx.waitUntil(_alertOnce(env, "alert:precios_respaldo", 3600,
+      "⚠️ <b>PRECIOS CON VALORES DE RESPALDO</b>\n\nNo se pudieron leer del CRM el tipo de cambio ni los aumentos, así que se cotiza con los valores de respaldo del Worker.\n" +
+        `💱 1 USD = <b>${tc.tcMXN} MXN</b> · <b>${tc.tcCAD} CAD</b>\n⭐ Premium: <b>+${_premiumPct(env)}%</b>\n📅 Periodos con recargo: <b>${r.reglas.length}</b>\n👉 <i>Revisa que el CRM responda y que tenga la última versión.</i>`));
+  }
+  return recordar({ ...tc, premiumPct: _premiumPct(env), reglas: r.reglas }, false);
+}
+// Se cotiza con la última copia del CRM. Un tropiezo suelto no importa; si a los 15 min sigue fallando, se avisa,
+// porque el tipo de cambio puede quedarse viejo.
+async function _avisoPreciosCopia(env, a) {
+  const kv = env.FAILED_BOOKINGS_KV;
+  const f = await _kvGetJSON(kv, "crmprecios_falla");
+  if (!f) return void (await _kvPut(kv, "crmprecios_falla", { at: Date.now() }, 3600));
+  if (Date.now() - f.at < 15 * 60 * 1000) return;
+  await _alertOnce(env, "alert:precios_copia", 6 * 3600,
+    "⚠️ <b>PRECIOS CON LA ÚLTIMA COPIA DEL CRM</b>\n\nEl CRM lleva un rato sin responder. El sitio sigue cobrando con los últimos valores que puso el administrador:\n" +
+      `💱 1 USD = <b>${a.tcMXN} MXN</b> · <b>${Math.round(a.tcCAD * 10000) / 10000} CAD</b>\n⭐ Premium: <b>+${a.premiumPct}%</b>\n📅 Periodos con recargo: <b>${a.reglas.length}</b>\n👉 <i>Revisa el CRM. Si el dólar cambió mucho, no se puede actualizar hasta que vuelva.</i>`);
+}
+// Respaldo en KV: solo se escribe si cambió o si la copia tiene más de 30 días (vence al año)
+async function _guardarPreciosKv(kv, a) {
+  const g = await _kvGetJSON(kv, PRECIOS_KV);
+  const igual = g && _preciosTxt(g) === _preciosTxt(a);
+  if (igual && Date.now() - g.at < 30 * 24 * 3600 * 1000) return;
+  await _kvPut(kv, PRECIOS_KV, { ...a, at: Date.now() }, 365 * 24 * 3600);
+}
+
 function _premiumPct(env) {
+  if (!String(env.PREMIUM_PCT || "").trim()) return PRECIOS_DEFECTO.premiumPct;
   const p = parseFloat(env.PREMIUM_PCT);
   return Number.isFinite(p) && p > 0 && p <= 100 ? p : 0;
 }
@@ -2974,45 +3078,33 @@ function _unitTarifa(unitUSDBase, premiumPct) {
 }
 
 // ── Recargo por fechas especiales (temporada alta) ──
-// Variable RECARGOS_FECHAS (JSON, arreglo). Se aplica por FECHA DEL SERVICIO (hora de Cancún), por trayecto:
+// Formato (en el CRM y en la variable de respaldo RECARGOS_FECHAS): arreglo JSON. Se aplica por FECHA DEL SERVICIO (hora de Cancún), por trayecto:
 //   [{"desde":"2026-12-31","hasta":"2027-01-01","pct":10}]
 // Sube el precio de lista del vehículo ANTES de la tarifa Premium y del cupón (sillas y paradas no cambian),
 // redondeado a dólares enteros. Si dos reglas coinciden se usa la mayor (no se suman).
 // El sitio lee las mismas reglas de /config, así la tarjeta y el cobro siempre coinciden.
-// Si la variable está mal escrita NO se aplica ningún recargo y llega un aviso a Telegram (1 por hora).
+// Si se usa la variable y está mal escrita NO se aplica ningún recargo y llega un aviso a Telegram (1 por hora).
 function _fechaRecOk(f) {
   return typeof f === "string" && /^\d{4}-\d{2}-\d{2}$/.test(f) && !isNaN(Date.parse(f + "T00:00:00Z"));
 }
+// Lanza si alguna regla está mal
+function _leerRecargos(arr) {
+  if (!Array.isArray(arr)) throw new Error("los recargos no son un arreglo [ ]");
+  return arr.map((r) => {
+    const pct = Number(r && r.pct);
+    const desde = r && _fechaRecOk(r.desde) ? r.desde : null;
+    const hasta = r && _fechaRecOk(r.hasta) ? r.hasta : desde;
+    if (!desde || !(pct > 0 && pct <= 100) || hasta < desde) throw new Error("regla inválida: " + JSON.stringify(r).slice(0, 80));
+    return { desde, hasta, pct };
+  });
+}
 function _recargosEnv(env) {
-  const raw = String(env.RECARGOS_FECHAS || "").trim();
-  if (!raw) return { reglas: [], error: null };
+  const raw = String(env.RECARGOS_FECHAS || "").trim() || PRECIOS_DEFECTO.recargos;
   try {
-    const arr = JSON.parse(raw);
-    if (!Array.isArray(arr)) throw new Error("RECARGOS_FECHAS no es un arreglo [ ]");
-    const reglas = [];
-    for (const r of arr) {
-      const pct = Number(r && r.pct);
-      const desde = r && _fechaRecOk(r.desde) ? r.desde : null;
-      const hasta = r && _fechaRecOk(r.hasta) ? r.hasta : desde;
-      if (!desde || !(pct > 0 && pct <= 100) || hasta < desde) throw new Error("regla inválida: " + JSON.stringify(r).slice(0, 80));
-      reglas.push({ desde, hasta, pct });
-    }
-    return { reglas, error: null };
+    return { reglas: _leerRecargos(JSON.parse(raw)), error: null };
   } catch (e) {
     return { reglas: [], error: String((e && e.message) || e) };
   }
-}
-async function _recargosAviso(env) {
-  const r = _recargosEnv(env);
-  if (r.error) {
-    _log("recargos_config_error", { error: r.error });
-    try {
-      await _alertOnce(env, "alert:recargos_config", 3600,
-        "⚠️ RECARGOS POR FECHA DESACTIVADOS\n\nLa variable RECARGOS_FECHAS del Worker está mal escrita, así que no se está aplicando ningún aumento.\n\nError: " +
-          r.error.slice(0, 200) + "\n\nRevísala en Cloudflare → Worker → Settings → Variables and Secrets.");
-    } catch {}
-  }
-  return r.reglas;
 }
 // % de recargo para una fecha "AAAA-MM-DD" (0 si no hay)
 function _recargoPct(reglas, fecha) {
@@ -3051,7 +3143,7 @@ function _calcularMontos(unitUSDBase, o) {
   return { amountDisplay, totalUSD };
 }
 
-async function handleCalculatePrice(request, env, corsHeaders) {
+async function handleCalculatePrice(request, env, ctx, corsHeaders) {
   if (request.method !== "POST")
     return _error(corsHeaders, 405, "Method Not Allowed");
 
@@ -3073,7 +3165,7 @@ async function handleCalculatePrice(request, env, corsHeaders) {
 
   // Multi-stop: varios tramos en una sola cotización firmada
   if (Array.isArray(body.tramos))
-    return handleCalculatePriceMulti(body, env, corsHeaders);
+    return handleCalculatePriceMulti(body, env, ctx, corsHeaders);
 
   const {
     zonaOrigen,
@@ -3109,7 +3201,8 @@ async function handleCalculatePrice(request, env, corsHeaders) {
 
   // Tarifa: "economy" (por defecto, también si no viene) o "premium"
   const tarifa = _tarifa(body.tarifa);
-  const premiumPct = tarifa === "PREMIUM" ? _premiumPct(env) : 0;
+  const _aj = await _ajustesPrecio(env, ctx);
+  const premiumPct = tarifa === "PREMIUM" ? _aj.premiumPct : 0;
   if (tarifa === "PREMIUM" && !premiumPct)
     return _error(corsHeaders, 400, "Premium not available");
 
@@ -3152,13 +3245,12 @@ async function handleCalculatePrice(request, env, corsHeaders) {
   }
 
   // Recargo por fecha del servicio (ida y, en redondo, regreso)
-  const _reglasR = await _recargosAviso(env);
+  const _reglasR = _aj.reglas;
   const _redondo = (tipo || "").toUpperCase() === "REDONDO";
   const recIda = _recargoPct(_reglasR, body.fecha);
   const recReg = _redondo ? _recargoPct(_reglasR, body.fechaRegreso) : 0;
   const cur = (currency || "USD").toUpperCase();
-  const tcMXN = parseFloat(env.TIPO_CAMBIO_MXN) || 18.5;
-  const tcCAD = parseFloat(env.TIPO_CAMBIO_CAD) || 1.38;
+  const { tcMXN, tcCAD } = _aj;
   const { amountDisplay, totalUSD } = _calcularMontos(prices[vehKey], {
     redondo: (tipo || "").toUpperCase() === "REDONDO",
     cantidad,
@@ -3599,11 +3691,10 @@ async function _recordRejected(env, request, reason, options = {}) {
   );
 
   if (esVenta) {
-    await _telegram(
-      env,
-      `🚫 RESERVA RECHAZADA por el Worker (${reason})\n\n${_detalleReserva(body)}\n\n` +
-        `El cliente vio su voucher pero esta reserva NO se registró. Contáctalo y regístrala a mano.`,
-    );
+    const aviso = (dinero) =>
+      `🚫 <b>RESERVA RECHAZADA POR EL WORKER</b>\n❌ ${_escH(reason)}\n\n${_detalleReservaHTML(body, dinero)}\n${_TG_SEP}\n` +
+        `El cliente vio su voucher pero esta reserva <b>NO se registró</b>.\n👉 <i>Contáctalo y regístrala a mano.</i>`;
+    await _telegram(env, aviso(true), { html: true, operacion: esVenta && aviso(false) });
   }
 }
 
@@ -3619,8 +3710,9 @@ async function _noteBadOrigin(env, request, origin, path) {
   if (/luxurytransfers/i.test(origin)) {
     await _telegram(
       env,
-      `⚠️ Un origen NO permitido intentó usar el Worker: ${origin} (${path}).\n` +
-        `Si es tuyo (www, subdominio, landing), agrégalo en EXTRA_ALLOWED_ORIGINS; si no, ignóralo.`,
+      `⚠️ <b>ORIGEN NO PERMITIDO</b>\n\nIntentó usar el Worker:\n🌐 <code>${_escH(origin)}</code>\n📍 Ruta: <code>${_escH(path)}</code>\n\n` +
+        `👉 <i>Si es tuyo (www, subdominio, landing), agrégalo en</i> <code>EXTRA_ALLOWED_ORIGINS</code><i>; si no, ignóralo.</i>`,
+      { html: true },
     );
   }
 }
@@ -3631,6 +3723,7 @@ async function _noteBadOrigin(env, request, origin, path) {
 // Telegram acepta máximo 4096 caracteres por mensaje. Un aviso más largo (p. ej. Multi-Route con
 // muchos traslados y notas largas) se manda en VARIOS mensajes, cortando entre traslados (línea ━━━),
 // nunca a la mitad de uno. Solo si un traslado solo no cabe, se corta por renglones.
+const _TG_SEP = "━━━━━━━━━━━━━━"; // línea entre secciones; por aquí se corta un aviso largo
 const _TG_MAX = 3800; // deja margen para la etiqueta [TEST] y "(2/3)"
 function _partesTelegram(text) {
   const t = String(text || "");
@@ -3661,7 +3754,107 @@ function _partesTelegram(text) {
   return partes.length > 1 ? partes.map((p, i) => (i ? `(${i + 1}/${partes.length}) …\n` : "") + p + (i < partes.length - 1 ? `\n… (sigue ${i + 2}/${partes.length})` : "")) : partes;
 }
 
+// Las alertas (opts.html) se mandan también al bot del CRM, a la vez y sin depender de este bot:
+// si se quitan TELEGRAM_BOT_TOKEN / TELEGRAM_CHAT_ID, siguen llegando por el CRM.
+//   opts.operacion   texto sin montos ni pagos para los grupos de operación (sin él, solo administración)
+//   opts.soloWorker  no se manda al CRM
 async function _telegram(env, text, opts = {}) {
+  const crm = opts.html && !opts.soloWorker ? _alertaCrm(env, text, opts.operacion) : null;
+  const ok = await _telegramWorker(env, text, opts);
+  await crm;
+  return ok;
+}
+
+// ── Alertas hacia el bot del CRM (tema «sistema») ──
+// Se guardan en KV antes de mandarlas y se borran al entregarse. Si el CRM está caído, el cron las
+// reintenta hasta por 2 días. La clave evita que el CRM repita una ya entregada. Nunca lanza.
+const AVISO_CRM_TTL = 2 * 24 * 3600;
+const AVISO_CRM_TIMEOUT_MS = 10000;
+const AVISO_CRM_MAX_PER_TICK = 10;
+async function _alertaCrm(env, html, operacion) {
+  if (!env.CRM_API_URL) return;
+  const label = env.ENV_LABEL ? _escH(`[${String(env.ENV_LABEL).slice(0, 20)}] `) : "";
+  const at = Date.now();
+  const clave = crypto.randomUUID();
+  const aviso = {
+    at,
+    clave,
+    html: label + html,
+    html_operacion: operacion ? label + operacion : null,
+  };
+  const key = `avisocrm:${at}:${clave}`;
+  await _kvPut(env.FAILED_BOOKINGS_KV, key, aviso, AVISO_CRM_TTL);
+  if (["ok", "descartar"].includes(await _postAlertaCrm(env, aviso)))
+    await _kvDelete(env.FAILED_BOOKINGS_KV, key);
+}
+// "ok" | "descartar" (el CRM la rechazó: insistir no sirve) | "reintentar" | "parcial" (faltó algún grupo)
+async function _postAlertaCrm(env, { clave, html, html_operacion }) {
+  try {
+    const res = await _crmCouponFetch(env, "/telegram/alerta-worker", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ clave, html, html_operacion }),
+      signal: AbortSignal.timeout(AVISO_CRM_TIMEOUT_MS),
+    });
+    const r = await res.json().catch(() => ({}));
+    if (!res.ok || r.resultado !== "enviada")
+      _log("crm_alerta", { status: res.status, resultado: r.resultado || null });
+    if (res.ok) return "ok";
+    if (r.resultado === "fallo") return "parcial";
+    return res.status === 400 ? "descartar" : "reintentar";
+  } catch (e) {
+    _log("crm_alerta_error", { error: String(e).slice(0, 150) });
+    return "reintentar";
+  }
+}
+async function _reintentarAlertasCrm(env, kv, now) {
+  if (!env.CRM_API_URL) return;
+  for (const key of await _listKeys(kv, "avisocrm:", AVISO_CRM_MAX_PER_TICK)) {
+    const a = await _kvGetJSON(kv, key);
+    if (!a) continue;
+    if (now - a.at < PENDING_MIN_AGE_MS) continue; // aún se está mandando
+    const nota = `\n🕓 <i>Aviso atrasado: ocurrió hace ${Math.round((now - a.at) / 60000)} min.</i>`;
+    const r = await _postAlertaCrm(env, {
+      ...a,
+      html: a.html + nota,
+      html_operacion: a.html_operacion ? a.html_operacion + nota : null,
+    });
+    if (r === "reintentar") break; // el CRM sigue sin responder: se prueba en la próxima vuelta
+    if (r !== "parcial") await _kvDelete(kv, key);
+  }
+}
+
+// Voucher hacia el bot del CRM (tema «reservas»). false = hay que reintentar. Nunca lanza.
+async function _postVoucherCrm(env, codigo, etiqueta, bytes) {
+  try {
+    const res = await _crmCouponFetch(
+      env,
+      `/telegram/voucher-worker?codigo=${encodeURIComponent(codigo)}&etiqueta=${encodeURIComponent(etiqueta)}`,
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/pdf" },
+        body: bytes,
+        signal: AbortSignal.timeout(20000),
+      },
+    );
+    if (!res.ok) _log("crm_voucher", { codigo, status: res.status });
+    return res.ok || res.status === 400; // 400 = el CRM lo rechazó: insistir no sirve
+  } catch (e) {
+    _log("crm_voucher_error", { codigo, error: String(e).slice(0, 150) });
+    return false;
+  }
+}
+async function _reintentarVouchersCrm(env, kv) {
+  if (!env.CRM_API_URL) return;
+  for (const key of await _listKeys(kv, "pdfcrm:", 3)) {
+    const v = await _kvGetJSON(kv, key);
+    if (!v) continue;
+    const bytes = Uint8Array.from(atob(v.b64), (c) => c.charCodeAt(0));
+    if (await _postVoucherCrm(env, v.cod, v.label, bytes)) await _kvDelete(kv, key);
+  }
+}
+
+async function _telegramWorker(env, text, opts) {
   if (!env.TELEGRAM_BOT_TOKEN || !env.TELEGRAM_CHAT_ID) {
     _log("telegram_not_configured");
     return false;
@@ -3718,7 +3911,6 @@ function _htmlATexto(s) {
 // El PDF lo genera el navegador del cliente (mismo que va en el correo): se valida que de verdad
 // sea un PDF y que no sea enorme antes de mandarlo.
 async function _telegramPdf(env, pdfBase64, codigo) {
-  if (!env.TELEGRAM_BOT_TOKEN || !env.TELEGRAM_CHAT_ID) return false;
   try {
     let b64 = String(pdfBase64 || "");
     const i = b64.indexOf("base64,");
@@ -3734,6 +3926,12 @@ async function _telegramPdf(env, pdfBase64, codigo) {
     for (let k = 0; k < bin.length; k++) bytes[k] = bin.charCodeAt(k);
     const cod = String(codigo || "reserva").replace(/[^A-Za-z0-9_-]/g, "").slice(0, 40) || "reserva";
     const label = env.ENV_LABEL ? `[${String(env.ENV_LABEL).slice(0, 20)}] ` : "";
+    // También al bot del CRM; si no se pudo entregar, el cron lo reintenta (2 días)
+    if (env.CRM_API_URL && !(await _postVoucherCrm(env, cod, label, bytes))) {
+      const at = Date.now();
+      await _kvPut(env.FAILED_BOOKINGS_KV, `pdfcrm:${at}:${cod}`, { at, cod, label, b64 }, AVISO_CRM_TTL);
+    }
+    if (!env.TELEGRAM_BOT_TOKEN || !env.TELEGRAM_CHAT_ID) return false;
     const fd = new FormData();
     fd.append("chat_id", String(env.TELEGRAM_CHAT_ID));
     fd.append("caption", `${label}📄 Voucher ${cod}`);
@@ -3781,13 +3979,13 @@ async function _contarBloqueo(env, motivo, ip) {
         Object.entries(o)
           .sort((a, b) => b[1] - a[1])
           .slice(0, 4)
-          .map(([k, v]) => `• ${nombres[k] || k}: ${v}`)
+          .map(([k, v]) => `• ${nombres[k] || `<code>${_escH(k)}</code>`}: <b>${v}</b>`)
           .join("\n");
       await _alertOnce(
         env,
         "alert:spike",
         3600,
-        `⚠️ ACTIVIDAD INUSUAL\n\n${d.n} peticiones bloqueadas en los últimos 10 min (límite por IP superado).\n\nPor tipo:\n${top(d.m)}\n\nIP que más insisten:\n${top(d.ip)}\n\nLos clientes normales no se ven afectados. Si sigue, revisa Cloudflare → Security y Stripe → Pagos.`,
+        `⚠️ <b>ACTIVIDAD INUSUAL</b>\n\n🛑 <b>${d.n}</b> peticiones bloqueadas en los últimos 10 min (límite por IP superado).\n\n<b>Por tipo:</b>\n${top(d.m)}\n\n<b>IP que más insisten:</b>\n${top(d.ip)}\n\n<i>Los clientes normales no se ven afectados. Si sigue, revisa Cloudflare → Security y Stripe → Pagos.</i>`,
       );
     }
   } catch (e) {
@@ -3795,77 +3993,15 @@ async function _contarBloqueo(env, motivo, ip) {
   }
 }
 
+// El texto va con formato HTML de Telegram: todo dato variable debe pasar por _escH
 async function _alertOnce(env, key, ttl, text) {
   const kv = env.FAILED_BOOKINGS_KV;
   if (kv && (await _kvGet(kv, key))) return;
   await _kvPut(kv, key, "1", Math.max(60, ttl));
-  await _telegram(env, text);
+  await _telegram(env, text, { html: true });
 }
 
-// Detalle completo de la reserva (para Telegram)
-function _detalleReserva(datos) {
-  const lineas = [
-    `Código: ${datos.codigo || "N/A"}`,
-    `Nombre: ${datos.nombre || "N/A"}`,
-    `Pax: ${datos.pasajeros || "N/A"}`,
-    `Teléfono: ${datos.telefono || "N/A"}`,
-  ];
-  if (datos.email) lineas.push(`Email: ${datos.email}`);
-  // Multi-stop: un bloque por tramo en lugar de IDA / REGRESO
-  if (Array.isArray(datos.tramos) && datos.tramos.length > 1) {
-    // Pasajeros de cada traslado en la línea "Pax" (ej. "99 / 120")
-    const lp = datos.tramos.map((t) => t.pasajeros || datos.pasajeros || "?");
-    lineas[2] = `Pax: ${new Set(lp).size === 1 ? lp[0] : lp.join(" / ")}`;
-    lineas.push(`Tipo: MULTI-STOP (${datos.tramos.length} traslados)`);
-    datos.tramos.forEach((t, i) => {
-      lineas.push(
-        `TRAMO ${i + 1}: ${t.origen || "N/A"} → ${t.destino || "N/A"}`,
-      );
-      lineas.push(
-        `   ${t.fecha || "N/A"} ${t.hora || ""} · ${t.vehiculo || datos.vehiculo || "N/A"}` +
-          `${t.pasajeros ? " · " + t.pasajeros + " pax" : ""}` +
-          `${Number(t.paradas) > 0 ? " · 🛑 " + t.paradas + " parada(s) 20 min" : ""}` +
-          `${t.precio ? " · " + t.precio : ""}${t.vuelo ? " · ✈️ " + t.vuelo : ""}`,
-      );
-      if (t.notas) lineas.push(`   📝 ${t.notas}`); // notas de ESTE traslado (bebidas, sillas…)
-    });
-    if (datos.tarifa) lineas.push(`Tarifa: ${datos.tarifa}`);
-    lineas.push(`Precio Final: ${datos.precioTotal || datos.precio || "N/A"}`);
-    if (datos.cupon) lineas.push(`Cupón: ${datos.cupon}`);
-    lineas.push(`Pago: ${datos.pago || "N/A"}`);
-    // Sin "Notas" generales: son copia del traslado 1 (ya salen en cada traslado)
-    return lineas.join("\n");
-  }
-  lineas.push(`Origen: ${datos.origen || "N/A"}`);
-  lineas.push(`Destino: ${datos.destino || "N/A"}`);
-  if (datos.tipoViaje) lineas.push(`Tipo: ${datos.tipoViaje}`);
-  lineas.push(`IDA: ${datos.fecha || "N/A"} ${datos.hora || ""}`);
-  if (datos.vuelo) lineas.push(`Vuelo Ida: ${datos.vuelo}`);
-  const extraStopIda = parseInt(datos.extraStop) || 0;
-  if (extraStopIda > 0) lineas.push(`  🛑 Parada 20min (ida) x${extraStopIda}`);
-  if (datos.fechaRegreso) {
-    lineas.push(`REGRESO: ${datos.fechaRegreso} ${datos.horaRegreso || ""}`);
-    if (datos.vueloRegreso) lineas.push(`Vuelo Regreso: ${datos.vueloRegreso}`);
-    const extraStopVuelta = parseInt(datos.extraStopR) || 0;
-    if (extraStopVuelta > 0)
-      lineas.push(`  🛑 Parada 20min (regreso) x${extraStopVuelta}`);
-  }
-  lineas.push(`Vehículo: ${datos.vehiculo || "N/A"}`);
-  if (datos.tarifa) lineas.push(`Tarifa: ${datos.tarifa}`);
-  if (datos.precio && datos.precioTotal && datos.precio !== datos.precioTotal) {
-    lineas.push(`Precio Servicio: ${datos.precio}`);
-  }
-  if (datos.totalExtras && datos.totalExtras !== "$0")
-    lineas.push(`Total Extras: ${datos.totalExtras}`);
-  lineas.push(`Precio Final: ${datos.precioTotal || datos.precio || "N/A"}`);
-  if (datos.cupon) lineas.push(`Cupón: ${datos.cupon}`);
-  lineas.push(`Pago: ${datos.pago || "N/A"}`);
-  if (datos.itinerario) lineas.push(`Itinerario: ${datos.itinerario}`);
-  if (datos.notas) lineas.push(`Notas: ${datos.notas}`);
-  return lineas.join("\n");
-}
-
-// ── Telegram con formato (solo el aviso de reserva/cotización nueva) ──
+// ── Telegram con formato: detalle completo de la reserva (aviso de nueva y alertas) ──
 function _corto(s) {
   return String(s || "").split(",")[0].trim();
 }
@@ -3893,7 +4029,8 @@ function _paradasTg(n) {
   n = parseInt(n, 10) || 0;
   return n > 0 ? ` · 🛑 ${n} ${n === 1 ? "parada" : "paradas"} (20 min c/u)` : "";
 }
-function _detalleReservaHTML(d) {
+// dinero = false: sin montos, cupón ni forma de pago (grupos de operación del CRM)
+function _detalleReservaHTML(d, dinero = true) {
   const e = _escH;
   const SEP = "━━━━━━━━━━━━━━";
   const L = [];
@@ -3920,7 +4057,7 @@ function _detalleReservaHTML(d) {
         `🚘 ${e(t.vehiculo || d.vehiculo || "N/A")} · ${e(pax)} pax${_paradasTg(t.paradas)}`,
       );
       if (t.vuelo) L.push(`✈️ ${e(t.vuelo)}`);
-      if (t.precio) L.push(`💵 ${e(t.precio)}`);
+      if (dinero && t.precio) L.push(`💵 ${e(t.precio)}`);
       if (t.notas) L.push(`📝 ${e(t.notas)}`);
       L.push(
         `<blockquote expandable>📍 ${e(t.origen || "N/A")}\n🏁 ${e(t.destino || "N/A")}</blockquote>`,
@@ -3946,17 +4083,17 @@ function _detalleReservaHTML(d) {
       if (stR > 0) L.push(`🛑 ${stR} ${stR === 1 ? "parada" : "paradas"} (20 min c/u)`);
     }
     L.push(`🚘 ${e(d.vehiculo || "N/A")}`);
-    if (d.precio && d.precioTotal && d.precio !== d.precioTotal)
+    if (dinero && d.precio && d.precioTotal && d.precio !== d.precioTotal)
       L.push(`💵 Servicio: ${e(d.precio)}`);
-    if (d.totalExtras && d.totalExtras !== "$0") L.push(`➕ Extras: ${e(d.totalExtras)}`);
+    if (dinero && d.totalExtras && d.totalExtras !== "$0") L.push(`➕ Extras: ${e(d.totalExtras)}`);
   }
 
   L.push(SEP);
   if (d.tarifa) L.push(`⭐ Tarifa: <b>${e(d.tarifa === "PREMIUM" ? "Premium" : "Economy")}</b>`);
-  L.push(`💰 <b>Total: ${e(d.precioTotal || d.precio || "N/A")}</b>`);
-  if (d.cupon) L.push(`🏷️ Cupón: <code>${e(d.cupon)}</code>`);
+  if (dinero) L.push(`💰 <b>Total: ${e(d.precioTotal || d.precio || "N/A")}</b>`);
+  if (dinero && d.cupon) L.push(`🏷️ Cupón: <code>${e(d.cupon)}</code>`);
   // Efectivo al abordar es solo para Premium: si llega con Economy (página manipulada o versión vieja en caché), se avisa
-  {
+  if (dinero) {
     const _cash = /cash|efectivo/i.test(String(d.pago || ""));
     const _eco = (x) => String((x && x.tarifa) || "").toUpperCase() === "ECONOMY";
     if (_cash && (_eco(d) || (Array.isArray(d.tramos) && d.tramos.some(_eco))))
@@ -3970,10 +4107,11 @@ function _detalleReservaHTML(d) {
       : !_hOk(d.hora) || (!!String(d.fechaRegreso || "").trim() && !_hOk(d.horaRegreso));
     if (_falta) L.push("🚨 <b>RESERVA SIN HORA</b> — contacta al cliente para confirmarla.");
   }
-  L.push(`💳 ${e(d.pago || "N/A")}`);
+  if (dinero) L.push(`💳 ${e(d.pago || "N/A")}`);
   if (d.itinerario) L.push(`🗺️ ${e(d.itinerario)}`);
   // En Multi-Route cada traslado ya muestra sus notas (las generales son copia del traslado 1)
   if (d.notas && !multi) L.push(`📝 ${e(d.notas)}`);
+  if (L[L.length - 1] === SEP) L.pop(); // sin dinero, la última sección puede quedar vacía
   return L.join("\n");
 }
 
@@ -4620,7 +4758,7 @@ function _tramosDeMetadata(meta, n) {
 // Cupón de Multi-stop: es GLOBAL y se aplica UNA sola vez sobre el total. Se valida una vez, sin anclas,
 // indicando cuántos tramos son (el CRM decide mínimos). El descuento se reparte con el mismo porcentaje en
 // cada tramo y el último absorbe el redondeo, para que la suma de los tramos cuadre con lo cobrado en Stripe.
-async function handleCalculatePriceMulti(body, env, corsHeaders) {
+async function handleCalculatePriceMulti(body, env, ctx, corsHeaders) {
   const legsIn = body.tramos;
   if (!legsIn.length || legsIn.length > MAX_TRAMOS)
     return _error(corsHeaders, 400, "Invalid legs");
@@ -4640,12 +4778,10 @@ async function handleCalculatePriceMulti(body, env, corsHeaders) {
     .trim()
     .toUpperCase()
     .slice(0, 50);
-  const tcMXN = parseFloat(env.TIPO_CAMBIO_MXN) || 18.5;
-  const tcCAD = parseFloat(env.TIPO_CAMBIO_CAD) || 1.38;
 
   // Tarifa POR TRAMO (t.tarifa); si un tramo no la trae, usa body.tarifa; si tampoco, Economy
-  const _pctEnv = _premiumPct(env);
-  const _reglasR = await _recargosAviso(env); // recargo por fecha de cada tramo
+  // _reglasR: recargo por fecha de cada tramo
+  const { tcMXN, tcCAD, premiumPct: _pctEnv, reglas: _reglasR } = await _ajustesPrecio(env, ctx);
 
   // 1) Validar cada tramo y calcular su precio de lista (sin descuento)
   const legs = [];
@@ -4993,7 +5129,7 @@ async function manejarSesionCrm(env, session) {
   const moneda = String(session.currency || "").toUpperCase();
   const monto = (session.amount_total || 0) / 100;
   if (!env.CRM_API_URL || !env.CRM_API_TOKEN) {
-    await _alertOnce(env, `crmpago:${pagoId}`, 3600, `⚠️ Cobro por enlace recibido (${codigo}, ${monto} ${moneda}) pero el worker no tiene CRM_API_URL/CRM_API_TOKEN.`);
+    await _alertOnce(env, `crmpago:${pagoId}`, 3600, `⚠️ <b>COBRO POR ENLACE SIN AVISAR AL CRM</b>\n\n🔖 <code>${_escH(codigo)}</code>\n💰 <b>${monto} ${_escH(moneda)}</b>\n\nEl cobro se recibió, pero el Worker no tiene <code>CRM_API_URL</code> / <code>CRM_API_TOKEN</code>.`);
     return false;
   }
   try {
@@ -5005,11 +5141,11 @@ async function manejarSesionCrm(env, session) {
       signal: AbortSignal.timeout(10000),
     });
     if (res.ok) {
-      await _telegram(env, `💳 Cobro por enlace recibido\nReserva: ${codigo}\nMonto: ${monto} ${moneda}`);
+      await _telegram(env, `💳 <b>COBRO POR ENLACE RECIBIDO</b>\n\n🔖 <code>${_escH(codigo)}</code>\n💰 <b>${monto} ${_escH(moneda)}</b>`, { html: true });
       return true;
     }
     _log("crm_enlace_error", { pagoId, status: res.status });
-    await _alertOnce(env, `crmpago:${pagoId}`, 3600, `⚠️ Stripe cobró ${monto} ${moneda} de ${codigo} por enlace, pero el CRM respondió ${res.status}. Revisa el cobro a mano.`);
+    await _alertOnce(env, `crmpago:${pagoId}`, 3600, `⚠️ <b>COBRO POR ENLACE SIN CONFIRMAR EN EL CRM</b>\n\n🔖 <code>${_escH(codigo)}</code>\n💰 <b>${monto} ${_escH(moneda)}</b> cobrados en Stripe\n❌ El CRM respondió ${res.status}\n\n👉 <i>Revisa el cobro a mano.</i>`);
     return res.status >= 400 && res.status < 500 && res.status !== 429; // 4xx: reintentar no ayuda
   } catch (e) {
     _log("crm_enlace_error", { pagoId, error: String(e).slice(0, 150) });

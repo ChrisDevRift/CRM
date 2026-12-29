@@ -1,8 +1,9 @@
 // api/src/lib/telegram-reserva.ts
 // Aviso de reserva nueva. Mismo formato que _detalleReservaHTML del worker, armado con datos del CRM.
-import { escHtml } from "./telegram";
+import { escHtml, partir } from "./telegram";
+import { SEP, dineroTg, fechaTg, lugar } from "./telegram-formato";
 import { textoBebidas, textoSillas, type ExtrasFila } from "./extras";
-import { diaCancun, hora12, unir, type Vis } from "./telegram-comandos";
+import { diaCancun, hora12, type Vis } from "./telegram-comandos";
 
 export type TramoAviso = ExtrasFila & {
   codigo: string;
@@ -32,36 +33,13 @@ export type TramoAviso = ExtrasFila & {
   email: string | null;
 };
 
-const SEP = "━━━━━━━━━━━━━━";
 const e = escHtml;
-const corto = (s: string) => e(String(s || "").split(",")[0].trim().slice(0, 70));
-const dinero = (n: number, m: string) => `$${Math.round(n * 100) / 100} ${m}`;
 const TIPO: Record<string, string> = {
   one_way: "SENCILLO",
   round_trip: "REDONDO",
   custom: "PERSONALIZADO",
 };
 
-// "2026-12-03" → "jue 3 dic 2026"
-function fechaTg(iso: string | null): string {
-  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(iso ?? "");
-  if (!m) return iso ?? "N/A";
-  try {
-    return new Intl.DateTimeFormat("es-MX", {
-      weekday: "short",
-      day: "numeric",
-      month: "short",
-      year: "numeric",
-      timeZone: "UTC",
-    })
-      .format(new Date(Date.UTC(+m[1], +m[2] - 1, +m[3])))
-      .replace(/\./g, "")
-      .replace(/,/g, "")
-      .replace(/ de /g, " ");
-  } catch {
-    return iso ?? "N/A";
-  }
-}
 const paradasTg = (n: number) =>
   n > 0 ? ` · 🛑 ${n} ${n === 1 ? "parada" : "paradas"} (20 min c/u)` : "";
 const extrasTg = (t: TramoAviso) => [
@@ -103,23 +81,30 @@ function pagoTxt(filas: TramoAviso[]): string {
   return pagada ? `${metodo} ✅ Pagado en línea` : `${metodo} · pendiente de cobro`;
 }
 
+/** Devuelve uno o varios mensajes: un traslado nunca queda partido entre dos. */
 export function avisoReservaHtml(
   filas: TramoAviso[],
   codigo: string,
   vis: Vis & { dinero: boolean },
-): string {
+): string[] {
   const p = filas[0];
   const multi = filas.length > 1;
   const hoy = diaCancun(0);
   const esHoy = filas.some(
     (f) => f.fecha_servicio === hoy || f.fecha_regreso === hoy,
   );
-  const L: string[] = [
+  const bloques: string[] = [];
+  let L: string[] = [];
+  const cerrarBloque = () => {
+    if (L.length) bloques.push(L.join("\n"));
+    L = [];
+  };
+  L.push(
     esHoy ? "🚨 <b>RESERVA PARA HOY</b> 🚨" : "✅ <b>NUEVA RESERVA</b>",
     "",
     `🔖 <code>${e(codigo)}</code>`,
     `👤 <b>${e(p.nombre)}</b>`,
-  ];
+  );
   if (!multi) L.push(`👥 ${p.pasajeros} pax`);
   if (vis.telefono && p.telefono) L.push(`📞 ${e(p.telefono)}`);
   if (vis.telefono && p.email) L.push(`✉️ ${e(p.email)}`);
@@ -129,8 +114,9 @@ export function avisoReservaHtml(
   if (multi) {
     L.push(`🔀 <b>Multi-Route</b> · ${filas.length} traslados`);
     filas.forEach((t, i) => {
+      cerrarBloque();
       L.push(SEP);
-      L.push(`<b>${i + 1}. ${corto(t.origen)} → ${corto(t.destino)}</b>`);
+      L.push(`<b>${i + 1}. ${lugar(t.origen)} → ${lugar(t.destino)}</b>`);
       L.push(
         `📅 ${t.fecha_servicio === hoy ? "<b>HOY</b> " : ""}${e(fechaTg(t.fecha_servicio))} · ${e(hora12(t.hora_servicio) || "—")}`,
       );
@@ -139,7 +125,7 @@ export function avisoReservaHtml(
         ...extrasTg(t),
       );
       if (t.vuelo) L.push(`✈️ ${e(t.vuelo)}`);
-      if (vis.dinero) L.push(`💵 ${e(dinero(t.monto, t.moneda))}`);
+      if (vis.dinero) L.push(`💵 ${dineroTg(t.monto, t.moneda)}`);
       if (notas.propias[i]) L.push(`📝 ${e(notas.propias[i])}`);
       L.push(
         `<blockquote expandable>📍 ${e(t.origen)}\n🏁 ${e(t.destino)}</blockquote>`,
@@ -147,7 +133,7 @@ export function avisoReservaHtml(
     });
   } else {
     L.push(`🚐 <b>${e(TIPO[p.tipo_viaje] ?? p.tipo_viaje)}</b>`);
-    L.push(`<b>${corto(p.origen)} → ${corto(p.destino)}</b>`);
+    L.push(`<b>${lugar(p.origen)} → ${lugar(p.destino)}</b>`);
     L.push(
       `<blockquote expandable>📍 ${e(p.origen)}\n🏁 ${e(p.destino)}</blockquote>`,
     );
@@ -168,19 +154,20 @@ export function avisoReservaHtml(
     }
     L.push(`🚘 ${e(vehiculoTxt(p))}`, ...extrasTg(p));
     if (vis.dinero && p.precio_servicio != null && p.precio_servicio + 0.5 < p.monto) {
-      L.push(`💵 Servicio: ${e(dinero(p.precio_servicio, p.moneda))}`);
-      L.push(`➕ Extras: ${e(dinero(p.monto - p.precio_servicio, p.moneda))}`);
+      L.push(`💵 Servicio: ${dineroTg(p.precio_servicio, p.moneda)}`);
+      L.push(`➕ Extras: ${dineroTg(p.monto - p.precio_servicio, p.moneda)}`);
     }
   }
 
+  cerrarBloque();
   L.push(SEP);
   if (vis.dinero) {
     const total = filas.reduce((a, f) => a + f.monto, 0);
-    L.push(`💰 <b>Total: ${e(dinero(total, p.moneda))}</b>`);
+    L.push(`💰 <b>Total: ${dineroTg(total, p.moneda)}</b>`);
     if (p.cupon_codigo) L.push(`🏷️ Cupón: <code>${e(p.cupon_codigo)}</code>`);
     L.push(`💳 ${e(pagoTxt(filas))}`);
   }
-  const general = multi ? notas.general : notas.general;
-  if (general) L.push(`📝 ${e(general)}`);
-  return unir(L);
+  if (notas.general) L.push(`📝 ${e(notas.general)}`);
+  cerrarBloque();
+  return partir(bloques, `<code>${e(codigo)}</code>`);
 }

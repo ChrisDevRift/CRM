@@ -4,6 +4,7 @@ import { Hono } from 'hono';
 import type { Bindings } from '../types';
 import { requireAuth, type UsuarioSesion } from '../lib/auth';
 import { precioEnMoneda, type ProductoFila } from '../lib/items';
+import { validarCambioPrecio } from '../lib/candado-precio';
 
 type Env = { Bindings: Bindings; Variables: { usuario: UsuarioSesion } };
 export const itemsRoutes = new Hono<Env>();
@@ -22,12 +23,12 @@ itemsRoutes.get('/:id/items', requireAuth('reservas.ver'), async (c) => {
   return c.json({ items: results });
 });
 
-// POST /reservas/:id/items  { codigo, cantidad, origen?: 'staff' | 'incluido' }
+// POST /reservas/:id/items  { codigo, cantidad, origen?: 'staff' | 'incluido', motivo? }
 // Agregar un consumible suma su subtotal al monto de la reserva (salvo los "incluidos", que van a 0).
 itemsRoutes.post('/:id/items', requireAuth('reservas.editar'), async (c) => {
   const id = parseInt(c.req.param('id'));
   if (!Number.isFinite(id)) return c.json({ error: 'id inválido' }, 400);
-  const body = await c.req.json<{ codigo?: string; cantidad?: unknown; origen?: string }>().catch(() => null);
+  const body = await c.req.json<{ codigo?: string; cantidad?: unknown; origen?: string; motivo?: unknown }>().catch(() => null);
   const codigo = String(body?.codigo ?? '').trim().toUpperCase();
   const cantidad = Number(body?.cantidad);
   const origen = body?.origen === 'incluido' ? 'incluido' : 'staff';
@@ -49,11 +50,19 @@ itemsRoutes.post('/:id/items', requireAuth('reservas.editar'), async (c) => {
   const unitario = origen === 'incluido' ? 0 : precioEnMoneda(p, reserva.moneda);
   const subtotal = r2(unitario * cantidad);
   const montoNuevo = r2(reserva.monto + subtotal);
+  const permitido = await validarCambioPrecio(db, {
+    reservaId: id,
+    usuario: c.get('usuario'),
+    campos: subtotal > 0 ? ['monto'] : [],
+    motivo: body?.motivo,
+  });
+  if (!permitido.ok) return c.json({ error: permitido.error }, permitido.status);
 
   const cambios: Record<string, { antes: unknown; despues: unknown }> = {
     consumible: { antes: '—', despues: `${cantidad} × ${p.nombre_es}${origen === 'incluido' ? ' (incluido)' : ''}` },
   };
   if (subtotal > 0) cambios.monto = { antes: reserva.monto, despues: montoNuevo };
+  if (permitido.motivo) cambios.motivo = { antes: null, despues: permitido.motivo };
 
   const stmts: D1PreparedStatement[] = [
     db
@@ -80,7 +89,7 @@ itemsRoutes.post('/:id/items', requireAuth('reservas.editar'), async (c) => {
   return c.json({ status: 'ok', monto: montoNuevo }, 201);
 });
 
-// DELETE /reservas/:id/items/:itemId — quita el consumible y descuenta su subtotal del monto
+// DELETE /reservas/:id/items/:itemId  { motivo? } — quita el consumible y descuenta su subtotal del monto
 itemsRoutes.delete('/:id/items/:itemId', requireAuth('reservas.editar'), async (c) => {
   const id = parseInt(c.req.param('id'));
   const itemId = parseInt(c.req.param('itemId'));
@@ -101,11 +110,20 @@ itemsRoutes.delete('/:id/items/:itemId', requireAuth('reservas.editar'), async (
   // Solo se ajusta el monto si el consumible cobraba y está en la misma moneda que la reserva.
   const ajusta = item.subtotal > 0 && item.origen !== 'incluido' && item.moneda === reserva.moneda;
   const montoNuevo = ajusta ? Math.max(r2(reserva.monto - item.subtotal), 0) : reserva.monto;
+  const body = await c.req.json<{ motivo?: unknown }>().catch(() => null); // el cuerpo es opcional
+  const permitido = await validarCambioPrecio(db, {
+    reservaId: id,
+    usuario: c.get('usuario'),
+    campos: ajusta ? ['monto'] : [],
+    motivo: body?.motivo,
+  });
+  if (!permitido.ok) return c.json({ error: permitido.error }, permitido.status);
 
   const cambios: Record<string, { antes: unknown; despues: unknown }> = {
     consumible: { antes: `${item.cantidad} × ${item.nombre}`, despues: '—' },
   };
   if (ajusta) cambios.monto = { antes: reserva.monto, despues: montoNuevo };
+  if (permitido.motivo) cambios.motivo = { antes: null, despues: permitido.motivo };
 
   const stmts: D1PreparedStatement[] = [db.prepare('DELETE FROM reserva_item WHERE id = ?').bind(itemId)];
   if (ajusta) {

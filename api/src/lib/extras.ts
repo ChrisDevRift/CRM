@@ -195,10 +195,10 @@ export function extrasDelWorker(
 }
 
 // ── Precio de las sillas ─────────────────────────────────────────────────
-// En MXN y CAD el worker convierte con SUS tipos de cambio (GET /config), que pueden no ser los del CRM.
+// En MXN y CAD el worker convierte con las tasas del CRM o, si no pudo leerlas, con su respaldo: se le pregunta cuáles usa.
 let tasas: { t: number; mxn: number; cad: number } | null = null;
 async function tasasWorker(env: Bindings): Promise<{ mxn: number; cad: number }> {
-  if (tasas && Date.now() - tasas.t < 600_000) return tasas;
+  if (tasas && Date.now() - tasas.t < 60_000) return tasas;
   try {
     const base = (env.PAYMENTS_WORKER_URL || "").replace(/\/+$/, "");
     const res = await fetch(`${base}/config`, {

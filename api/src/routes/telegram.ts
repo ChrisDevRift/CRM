@@ -6,6 +6,8 @@ import { cfgBool, cfgTexto, invalidarConfig } from '../lib/config';
 import { registrarActividad } from '../lib/actividad';
 import { tgLlamar } from '../lib/telegram';
 import { manejarMensaje } from '../lib/telegram-comandos';
+import { enviarAlertaWorker, enviarVoucherWorker } from '../lib/telegram-alertas';
+import { requireServiceToken } from '../lib/service-auth';
 
 type Env = { Bindings: Bindings; Variables: { usuario: UsuarioSesion } };
 export const telegramRoutes = new Hono<Env>();
@@ -30,6 +32,32 @@ telegramRoutes.post('/webhook', async (c) => {
     c.executionCtx.waitUntil(manejarMensaje(c.env, msg).catch((e) => console.error('telegram:', e)));
   }
   return c.json({ ok: true });
+});
+
+// POST /telegram/alerta-worker  (solo el worker de pagos): publica su alerta en el tema «sistema».
+// 503 = no llegó a todos los destinos; el worker la reintenta con la misma clave.
+telegramRoutes.post('/alerta-worker', requireServiceToken(), async (c) => {
+  const b = (await c.req.json().catch(() => null)) as Record<string, unknown> | null;
+  const clave = typeof b?.clave === 'string' ? b.clave : '';
+  const html = typeof b?.html === 'string' ? b.html.trim() : '';
+  const htmlOperacion = typeof b?.html_operacion === 'string' ? b.html_operacion.trim() : '';
+  if (!/^[\w-]{8,80}$/.test(clave) || !html) return c.json({ error: 'clave y html son obligatorios' }, 400);
+  const resultado = await enviarAlertaWorker(c.env, { clave, html, htmlOperacion: htmlOperacion || null });
+  return c.json({ resultado }, resultado === 'fallo' ? 503 : 200);
+});
+
+// POST /telegram/voucher-worker?codigo=LTR-XXXX  (solo el worker de pagos): el cuerpo es el PDF tal cual.
+const MAX_PDF = 6_500_000;
+telegramRoutes.post('/voucher-worker', requireServiceToken(), async (c) => {
+  const codigo = c.req.query('codigo') ?? '';
+  if (!/^[A-Za-z0-9_-]{3,40}$/.test(codigo)) return c.json({ error: 'codigo inválido' }, 400);
+  const pdf = await c.req.arrayBuffer();
+  if (pdf.byteLength > MAX_PDF || new TextDecoder().decode(pdf.slice(0, 4)) !== '%PDF') {
+    return c.json({ error: 'No es un PDF válido o es demasiado grande' }, 400);
+  }
+  const etiqueta = (c.req.query('etiqueta') ?? '').slice(0, 30);
+  const resultado = await enviarVoucherWorker(c.env, { codigo, pdf, etiqueta });
+  return c.json({ resultado }, resultado === 'fallo' ? 503 : 200);
 });
 
 // Estado de la cuenta del usuario con sesión

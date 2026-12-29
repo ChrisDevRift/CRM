@@ -12,6 +12,7 @@ export type CategoriaId =
   | "estado"
   | "telegram"
   | "moneda"
+  | "precios"
   | "operacion"
   | "seguridad"
   | "reembolsos"
@@ -52,8 +53,15 @@ export const CATEGORIAS: { id: CategoriaId; nombre: string; ayuda: string }[] =
       id: "moneda",
       nombre: "Tipo de cambio",
       ayuda:
-        "Regla del negocio: MXN = USD × tasa, y CAD = MXN ÷ tasa. Afecta a los productos y a los totales del CRM. " +
-        'El worker de pagos tiene sus propias variables: usa "Verificar con el worker" para comprobar que coinciden.',
+        "Regla del negocio: MXN = USD × tasa, y CAD = MXN ÷ tasa. Se usa para cobrar en el sitio, en los productos y en los totales del CRM. " +
+        "No cambia reservas ya hechas. Un cambio tarda uno o dos minutos en verse en el sitio.",
+    },
+    {
+      id: "precios",
+      nombre: "Precios del sitio",
+      ayuda:
+        "Aumentos sobre la lista de precios. Se usan al cotizar en el sitio y en el CRM; no cambian reservas ya hechas. " +
+        "Un cambio tarda uno o dos minutos en verse en el sitio.",
     },
     {
       id: "reembolsos",
@@ -84,7 +92,8 @@ export type Definicion = {
   categoria: CategoriaId;
   etiqueta: string;
   ayuda?: string;
-  tipo: "texto" | "email" | "numero" | "entero" | "booleano" | "url";
+  tipo:
+    "texto" | "email" | "numero" | "entero" | "booleano" | "url" | "recargos";
   unidad?: string;
   defecto: string | number;
   min?: number;
@@ -384,9 +393,10 @@ export const DEFINICIONES: Definicion[] = [
     etiqueta: "MXN por cada USD",
     tipo: "numero",
     defecto: 18.5,
-    min: 1,
-    max: 1000,
+    min: 10,
+    max: 40,
     editablePor: "admin",
+    ayuda: "Más alto = se cobra más en pesos.",
   },
   {
     clave: "moneda.mxn_por_cad",
@@ -394,10 +404,34 @@ export const DEFINICIONES: Definicion[] = [
     etiqueta: "MXN por cada CAD",
     tipo: "numero",
     defecto: 11.5,
-    min: 1,
-    max: 1000,
+    min: 7,
+    max: 30,
     editablePor: "admin",
-    ayuda: "El CAD se calcula como MXN ÷ esta tasa.",
+    ayuda:
+      "El CAD se calcula como MXN ÷ esta tasa, así que va al revés: más alto = se cobra menos en dólares canadienses.",
+  },
+  // Los valores por defecto deben ser los mismos que PRECIOS_DEFECTO en worker-con-crm.js
+  {
+    clave: "precios.premium_pct",
+    categoria: "precios",
+    etiqueta: "Aumento de la tarifa Premium",
+    tipo: "numero",
+    unidad: "% sobre Economy",
+    defecto: 15,
+    min: 0,
+    max: 100,
+    editablePor: "admin",
+    ayuda: "0 quita la tarifa Premium del sitio: solo se podrá reservar Economy.",
+  },
+  {
+    clave: "precios.recargos_fechas",
+    categoria: "precios",
+    etiqueta: "Aumentos por fecha del servicio",
+    tipo: "recargos",
+    defecto: '[{"desde":"2026-12-31","hasta":"2027-01-01","pct":10}]',
+    editablePor: "admin",
+    ayuda:
+      "Incluye el primer y el último día. Se aplica por separado a la ida y al regreso, antes del aumento Premium y del cupón. Si dos periodos coinciden, se usa el mayor.",
   },
   {
     clave: "operacion.alerta_sin_asignar_horas",
@@ -505,6 +539,40 @@ export const DEFINICIONES: Definicion[] = [
 const porClave = new Map(DEFINICIONES.map((d) => [d.clave, d]));
 export const definicionDe = (clave: string) => porClave.get(clave);
 
+export type Recargo = { desde: string; hasta: string; pct: number };
+const MAX_RECARGOS = 50;
+const esFecha = (f: unknown): f is string => {
+  if (typeof f !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(f)) return false;
+  const d = new Date(`${f}T00:00:00Z`);
+  return !isNaN(d.getTime()) && d.toISOString().startsWith(f); // rechaza 2026-02-30
+};
+
+function validarRecargos(s: string): ResultadoValidar {
+  let lista: unknown;
+  try {
+    lista = JSON.parse(s || "[]");
+  } catch {
+    return { ok: false, error: "formato inválido" };
+  }
+  if (!Array.isArray(lista)) return { ok: false, error: "formato inválido" };
+  if (lista.length > MAX_RECARGOS)
+    return { ok: false, error: `máximo ${MAX_RECARGOS} periodos` };
+  const limpios: Recargo[] = [];
+  for (const [i, r] of lista.entries()) {
+    const n = `periodo ${i + 1}`;
+    if (!esFecha(r?.desde) || !esFecha(r?.hasta))
+      return { ok: false, error: `${n}: faltan las fechas o no son válidas` };
+    if (r.hasta < r.desde)
+      return { ok: false, error: `${n}: la fecha final es anterior a la inicial` };
+    const pct = Number(r.pct);
+    if (!(pct > 0 && pct <= 100))
+      return { ok: false, error: `${n}: el aumento debe ser mayor que 0 y hasta 100 %` };
+    limpios.push({ desde: r.desde, hasta: r.hasta, pct });
+  }
+  limpios.sort((a, b) => a.desde.localeCompare(b.desde));
+  return { ok: true, valor: JSON.stringify(limpios) };
+}
+
 export type ResultadoValidar =
   { ok: true; valor: string } | { ok: false; error: string };
 
@@ -532,6 +600,8 @@ export function validar(def: Definicion, raw: unknown): ResultadoValidar {
       }
       return { ok: true, valor: s.replace(/\/+$/, "") };
     }
+    case "recargos":
+      return validarRecargos(s);
     case "booleano": {
       const t = s.toLowerCase();
       if (["true", "1", "si", "sí", "on"].includes(t))
@@ -554,6 +624,49 @@ export function validar(def: Definicion, raw: unknown): ResultadoValidar {
       return { ok: true, valor: String(n) };
     }
   }
+}
+
+// CAD por USD que resulta de las dos tasas. El worker rechaza lo que se salga de este rango (mismo que TC_RANGO allá).
+const CAD_POR_USD = { min: 1, max: 2.5 };
+
+/** Revisa las dos tasas juntas: cada una puede ser válida y aun así dar un CAD absurdo. null = todo bien. */
+export function errorTipoCambio(
+  valor: (clave: string) => string | undefined,
+): string | null {
+  const n = (clave: string) =>
+    Number(valor(clave) ?? porClave.get(clave)!.defecto);
+  const cad = n("moneda.mxn_por_usd") / n("moneda.mxn_por_cad");
+  if (cad >= CAD_POR_USD.min && cad <= CAD_POR_USD.max) return null;
+  return `Tipo de cambio: con esas tasas 1 USD serían ${Math.round(cad * 100) / 100} CAD. Revisa las dos.`;
+}
+
+/**
+ * Tipo de cambio y aumentos de precio para el worker de pagos. Lee la base directamente y lanza si falla: con la caché de abajo,
+ * una base caída devolvería los valores por defecto como si fueran los del administrador.
+ */
+export async function leerAjustesPrecio(db: D1Database): Promise<{
+  tc_mxn: number; // MXN por USD
+  tc_cad: number; // CAD por USD
+  premium_pct: number;
+  recargos: Recargo[];
+}> {
+  const { results } = await db
+    .prepare("SELECT clave, valor FROM configuracion WHERE clave LIKE 'precios.%' OR clave LIKE 'moneda.%'")
+    .all<{ clave: string; valor: string }>();
+  const guardados = new Map(results.map((r) => [r.clave, r.valor]));
+  const leer = (clave: string) => {
+    const def = porClave.get(clave)!;
+    const v = validar(def, guardados.get(clave) ?? def.defecto);
+    if (!v.ok) throw new Error(`${clave}: ${v.error}`);
+    return v.valor;
+  };
+  const mxn = Number(leer("moneda.mxn_por_usd"));
+  return {
+    tc_mxn: mxn,
+    tc_cad: mxn / Number(leer("moneda.mxn_por_cad")),
+    premium_pct: Number(leer("precios.premium_pct")),
+    recargos: JSON.parse(leer("precios.recargos_fechas")) as Recargo[],
+  };
 }
 
 // ── Caché por instancia del worker ────────────────────────────────────────

@@ -144,6 +144,7 @@ const lugares = [
       <!-- 3 · PRECIO -->
       <section class="tarjeta">
         <h2><span class="num">3</span> Precio</h2>
+        <p id="e-pagado" class="aviso" hidden></p>
         <p id="e-aviso-pago" class="aviso" hidden></p>
         <div class="rejilla sep">
           <label class="campo">
@@ -157,6 +158,9 @@ const lugares = [
               <option>MXN</option>
               <option>CAD</option>
             </select>
+            <small class="muted" id="e-moneda-nota" hidden>
+              Con pagos registrados la moneda no se puede cambiar.
+            </small>
           </label>
           <label class="campo">
             <span>Cupón</span>
@@ -176,6 +180,15 @@ const lugares = [
           vehículo o los extras. Si lo escribes a mano, se respeta.
         </p>
         <button type="button" class="boton-sec" id="e-deshacer" hidden></button>
+        <label class="campo sep" id="w-motivo" hidden>
+          <span>Motivo del cambio *</span>
+          <input
+            id="e-motivo"
+            type="text"
+            maxlength="500"
+            placeholder="Obligatorio si cambias ruta, vehículo, paradas, tarifa, sillas o precio"
+          />
+        </label>
       </section>
 
       <!-- 4 · NOTAS -->
@@ -733,6 +746,29 @@ const lugares = [
   let INI: V = {}; // valores iniciales normalizados (se actualiza al guardar)
   let esRedondo = false;
   let esMulti = false;
+  // Traslado pagado por completo: lo que afecta el precio solo lo cambia un admin (la API lo valida).
+  let pagado = false;
+  let puedePrecio = true;
+  let monedaLibre = true; // con pagos en la reserva, nadie cambia la moneda
+  let repintarLugares = () => {};
+  const bloqueado = () => pagado && !puedePrecio;
+  const BLOQUEABLES = [
+    "zona_origen_id",
+    "zona_destino_id",
+    "vehiculo_id",
+    "vehiculos",
+    "paradas_ida",
+    "paradas_regreso",
+    "tarifa",
+    "sillas_bebe",
+    "sillas_nino",
+    "sillas_booster",
+    "monto",
+    "moneda",
+    "cupon_codigo",
+  ];
+  const tocaPrecioPagado = (dif: V) =>
+    pagado && BLOQUEABLES.some((k) => k in dif);
   const S = { o: lugarVacio(), d: lugarVacio(), veh: "" };
 
   const extras = iniciarExtras($("#e-extras"), () => cambio());
@@ -773,10 +809,12 @@ const lugares = [
     const p = Math.floor(num(val("#e-pax")));
     const pax = Number.isFinite(p) ? p : null;
     const tocoVeh = S.veh !== INI.vehiculo_id || pax !== INI.pasajeros;
-    const cant =
+    let cant =
       S.veh === "custom" || !tocoVeh || pax === null
         ? INI.vehiculos
         : cantidadVeh(S.veh, pax);
+    // Ya pagado y bloqueado: con menos pasajeros se conservan los vehículos pagados.
+    if (bloqueado()) cant = Math.max(Number(cant ?? 1), Number(INI.vehiculos ?? 1));
     return {
       origen: sTxt(S.o.texto),
       destino: sTxt(S.d.texto),
@@ -835,6 +873,33 @@ const lugares = [
     return !!e && !["no_aplica", "pendiente"].includes(e);
   };
 
+  function bloquearPrecio() {
+    const no = bloqueado();
+    for (const el of document.querySelectorAll<HTMLInputElement>(
+      "#e-veh button, #e-par, #e-par-r, #e-monto, #e-cupon, #e-sugerir",
+    ))
+      el.disabled = no;
+    $<HTMLSelectElement>("#e-moneda").disabled = no || !monedaLibre;
+    $("#e-moneda-nota").hidden = monedaLibre;
+  }
+
+  function leerPermisos(data: any) {
+    pagado = data.pagado_completo === true;
+    puedePrecio = data.puede_editar_precio !== false;
+    monedaLibre = data.puede_cambiar_moneda !== false;
+    const a = $("#e-pagado");
+    a.textContent = puedePrecio
+      ? "Este traslado ya está pagado: el cambio dejará un saldo que se resuelve desde Pagos."
+      : "Este traslado ya está pagado. Para cambiar la ruta o el precio, cancela este traslado y crea uno nuevo, o pide a un administrador.";
+    a.hidden = !pagado;
+    $("#w-motivo").hidden = !(pagado && puedePrecio);
+    $<HTMLInputElement>("#e-motivo").value = "";
+    $("#e-sugerir-msg").hidden = bloqueado();
+    bloquearPrecio();
+    extras.bloquear(bloqueado());
+    repintarLugares(); // con el candado, el texto se edita pero la zona queda fija
+  }
+
   function pintarVeh() {
     pintarBotonesVeh(
       $("#e-veh"),
@@ -846,6 +911,7 @@ const lugares = [
       },
       pax(),
     );
+    bloquearPrecio(); // los botones de vehículo se dibujan de nuevo cada vez
     $("#e-veh-nota").textContent =
       S.veh === "custom"
         ? "Vehículo actual: personalizado. Elige uno de la lista para cambiarlo."
@@ -897,7 +963,9 @@ const lugares = [
 
     const tocoPrecio = CON_PRECIO.some((k) => k in dif);
     const ap = $("#e-aviso-pago");
-    if (tienePagos() && ("monto" in dif || "moneda" in dif)) {
+    if (bloqueado()) {
+      ap.hidden = true; // ya lo explica el aviso de traslado pagado
+    } else if (!pagado && tienePagos() && ("monto" in dif || "moneda" in dif)) {
       ap.textContent =
         "Esta reserva ya tiene pagos: al guardar, el saldo se recalcula contra lo cobrado.";
       ap.hidden = false;
@@ -967,6 +1035,7 @@ const lugares = [
   }
   const mensajePrecio = (t: string) => ($("#e-sugerir-msg").textContent = t);
   function recalcular() {
+    if (bloqueado()) return; // el monto pagado no se toca
     const datos = datosPrecio();
     if (datos === calculado) return;
     calculado = datos;
@@ -1014,6 +1083,7 @@ const lugares = [
       "moneda" in dif ||
       INI.monto === null;
     des.textContent = `Dejar el monto anterior (${mostrar("monto", INI.monto)})`;
+    $<HTMLInputElement>("#e-motivo").required = tocaPrecioPagado(dif);
     avisos(dif);
   }
 
@@ -1100,9 +1170,9 @@ const lugares = [
     // Validaciones
     if (!cur.origen || !cur.destino)
       return error("Origen y destino son obligatorios.");
-    if (cur.origen !== INI.origen && !cur.zona_origen_id)
+    if (!bloqueado() && cur.origen !== INI.origen && !cur.zona_origen_id)
       return error("Elige una sugerencia o la zona del origen.");
-    if (cur.destino !== INI.destino && !cur.zona_destino_id)
+    if (!bloqueado() && cur.destino !== INI.destino && !cur.zona_destino_id)
       return error("Elige una sugerencia o la zona del destino.");
     if (!cur.fecha_servicio || !cur.hora_servicio)
       return error("Fecha y hora son obligatorias.");
@@ -1130,12 +1200,22 @@ const lugares = [
     for (const k of ["zona_origen_id", "zona_destino_id"])
       if (k in dif && dif[k] === null) delete dif[k];
 
+    const conMotivo = puedePrecio && tocaPrecioPagado(dif);
+    const motivo = val("#e-motivo").trim();
+    if (conMotivo && motivo.length < 5) {
+      $("#e-motivo").focus();
+      return error("Indica el motivo del cambio (al menos 5 caracteres).");
+    }
+
     const btn = $<HTMLButtonElement>("#ed-guardar");
     btn.disabled = true;
     const res = await api(`/reservas/${id}`, {
       method: "PATCH",
       headers: json,
-      body: JSON.stringify(paraEnviar(dif)),
+      body: JSON.stringify({
+        ...paraEnviar(dif),
+        ...(conMotivo ? { motivo } : {}),
+      }),
     });
     if (!res.ok) {
       error(res.data.error ?? "No se pudo guardar. Intenta de nuevo.");
@@ -1152,6 +1232,7 @@ const lugares = [
     if (nuevo.ok && nuevo.data.reserva) {
       R = nuevo.data.reserva;
       pintarCabecera();
+      leerPermisos(nuevo.data);
     }
     cambio();
     await confirmarGuardado({
@@ -1234,8 +1315,16 @@ const lugares = [
     fijarNotas();
 
     // Lugares con zona (mismo control que Nueva reserva)
-    const lo = iniciarLugar($(".lugar[data-lugar='o']"), "o", () => S.o, cambio);
-    const ld = iniciarLugar($(".lugar[data-lugar='d']"), "d", () => S.d, cambio);
+    const lo = iniciarLugar($(".lugar[data-lugar='o']"), "o", () => S.o, cambio, {
+      zonaFija: bloqueado,
+    });
+    const ld = iniciarLugar($(".lugar[data-lugar='d']"), "d", () => S.d, cambio, {
+      zonaFija: bloqueado,
+    });
+    repintarLugares = () => {
+      lo.poner(S.o);
+      ld.poner(S.d);
+    };
     lo.poner({
       texto: String(INI.origen ?? ""),
       zona_id: INI.zona_origen_id as number | null,
@@ -1292,6 +1381,7 @@ const lugares = [
     $("#e-sugerir").addEventListener("click", sugerir);
     $("#ed-guardar").addEventListener("click", guardar);
 
+    leerPermisos(rr.data);
     pintarVeh();
     cambio();
     msg.hidden = true;

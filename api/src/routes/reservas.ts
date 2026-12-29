@@ -31,6 +31,8 @@ import { normalizarTelefono } from "../lib/telefono";
 import { encolarReserva, procesarPendientes } from "../lib/notificaciones";
 import { sincronizarSolicitudComentario } from "../lib/comentarios";
 import { registrarActividad } from "../lib/actividad";
+import { cobradoTraslado } from "../lib/reembolsos";
+import { estadoCobro } from "../lib/candado-precio";
 
 export const reservasRoutes = new Hono<{
   Bindings: Bindings;
@@ -255,7 +257,15 @@ reservasRoutes.post("/", requireServiceToken(), async (c) => {
   //  - una cotización que pasa a venta se actualiza (estado, monto, pago);
   //  - si el staff ya la movió a completada/cancelada, el estado NO retrocede;
   //  - una venta nunca se degrada a cotización;
-  //  - origen, destino, notas, etc. no se pisan (el staff pudo editarlos).
+  //  - origen, destino, notas, etc. no se pisan (el staff pudo editarlos);
+  //  - una venta que ya tiene pagos conserva su precio, moneda y desglose: el reenvío solo completa lo que falte.
+  const previa = await c.env.DB.prepare(
+    "SELECT id FROM reserva WHERE codigo = ? AND es_venta = 1",
+  )
+    .bind(codigo)
+    .first<{ id: number }>();
+  const conservar =
+    previa && (await estadoCobro(c.env.DB, previa.id)).tiene_pagos ? 1 : 0;
   await c.env.DB.prepare(
     `INSERT INTO reserva (
        codigo, cliente_id, es_venta, estado, tipo_viaje, vehiculo_id,
@@ -270,9 +280,11 @@ reservasRoutes.post("/", requireServiceToken(), async (c) => {
          WHEN reserva.estado IN ('cotizacion_pendiente','cotizacion_respondida')
          THEN excluded.estado ELSE reserva.estado END,
        monto = CASE
+         WHEN ? = 1 THEN reserva.monto
          WHEN excluded.es_venta = 1 OR reserva.es_venta = 0
          THEN excluded.monto ELSE reserva.monto END,
        moneda = CASE
+         WHEN ? = 1 THEN reserva.moneda
          WHEN excluded.es_venta = 1 OR reserva.es_venta = 0
          THEN excluded.moneda ELSE reserva.moneda END,
        metodo_pago = COALESCE(excluded.metodo_pago, reserva.metodo_pago),
@@ -282,7 +294,9 @@ reservasRoutes.post("/", requireServiceToken(), async (c) => {
        reserva_padre = COALESCE(reserva.reserva_padre, excluded.reserva_padre),
        tramo_indice = COALESCE(reserva.tramo_indice, excluded.tramo_indice),
        tramos_total = COALESCE(reserva.tramos_total, excluded.tramos_total),
-       precio_total_reserva = COALESCE(excluded.precio_total_reserva, reserva.precio_total_reserva),
+       precio_total_reserva = CASE
+         WHEN ? = 1 THEN COALESCE(reserva.precio_total_reserva, excluded.precio_total_reserva)
+         ELSE COALESCE(excluded.precio_total_reserva, reserva.precio_total_reserva) END,
        updated_at = datetime('now')`,
   )
     .bind(
@@ -317,6 +331,9 @@ reservasRoutes.post("/", requireServiceToken(), async (c) => {
       tramoIndice,
       tramosTotal,
       precioTotalReserva,
+      conservar,
+      conservar,
+      conservar,
     )
     .run();
   await c.env.DB.prepare(
@@ -353,17 +370,18 @@ reservasRoutes.post("/", requireServiceToken(), async (c) => {
   // El desglose se completa sin pisar: un reenvío sin esos datos no los borra.
   await c.env.DB.prepare(
     `UPDATE reserva SET
-       precio_servicio = COALESCE(?1, precio_servicio),
+       precio_servicio = CASE WHEN ?18 = 1 THEN COALESCE(precio_servicio, ?1)
+                              ELSE COALESCE(?1, precio_servicio) END,
        descuento_pct   = COALESCE(?2, descuento_pct),
-       paradas_ida     = CASE WHEN ?3 > 0 THEN ?3 ELSE paradas_ida END,
-       paradas_regreso = CASE WHEN ?4 > 0 THEN ?4 ELSE paradas_regreso END,
+       paradas_ida     = CASE WHEN ?3 > 0 AND (?18 = 0 OR paradas_ida = 0) THEN ?3 ELSE paradas_ida END,
+       paradas_regreso = CASE WHEN ?4 > 0 AND (?18 = 0 OR paradas_regreso = 0) THEN ?4 ELSE paradas_regreso END,
        notas_cliente   = COALESCE(notas_cliente, ?5),
-       vehiculos       = CASE WHEN ?7 > 1 THEN ?7 ELSE vehiculos END,
-       tarifa           = COALESCE(?8, tarifa),
-       sillas_bebe      = CASE WHEN ?9 > 0 THEN ?10 ELSE sillas_bebe END,
-       sillas_nino      = CASE WHEN ?9 > 0 THEN ?11 ELSE sillas_nino END,
-       sillas_booster   = CASE WHEN ?9 > 0 THEN ?12 ELSE sillas_booster END,
-       precio_sillas    = CASE WHEN ?9 > 0 THEN ?13 ELSE precio_sillas END,
+       vehiculos       = CASE WHEN ?7 > 1 AND (?18 = 0 OR vehiculos = 1) THEN ?7 ELSE vehiculos END,
+       tarifa           = CASE WHEN ?18 = 1 THEN COALESCE(tarifa, ?8) ELSE COALESCE(?8, tarifa) END,
+       sillas_bebe      = CASE WHEN ?9 > 0 AND (?18 = 0 OR sillas_bebe + sillas_nino + sillas_booster = 0) THEN ?10 ELSE sillas_bebe END,
+       sillas_nino      = CASE WHEN ?9 > 0 AND (?18 = 0 OR sillas_bebe + sillas_nino + sillas_booster = 0) THEN ?11 ELSE sillas_nino END,
+       sillas_booster   = CASE WHEN ?9 > 0 AND (?18 = 0 OR sillas_bebe + sillas_nino + sillas_booster = 0) THEN ?12 ELSE sillas_booster END,
+       precio_sillas    = CASE WHEN ?9 > 0 AND (?18 = 0 OR sillas_bebe + sillas_nino + sillas_booster = 0) THEN ?13 ELSE precio_sillas END,
        bebidas_agua     = CASE WHEN ?14 > 0 THEN ?15 ELSE bebidas_agua END,
        bebidas_refresco = CASE WHEN ?14 > 0 THEN ?16 ELSE bebidas_refresco END,
        bebidas_cerveza  = CASE WHEN ?14 > 0 THEN ?17 ELSE bebidas_cerveza END
@@ -387,6 +405,7 @@ reservasRoutes.post("/", requireServiceToken(), async (c) => {
       extras.bebidas_agua,
       extras.bebidas_refresco,
       extras.bebidas_cerveza,
+      conservar,
     )
     .run();
   // Si el código trae landing (LTR-XXXXXX-OODD), se guardan los ids de origen y destino y,
@@ -594,7 +613,17 @@ reservasRoutes.get("/:id", requireAuth("reservas.ver"), async (c) => {
           .all()
       ).results
     : [];
-  return c.json({ reserva, hermanos });
+  // Con la reserva pagada por completo, solo un admin cambia lo que afecta el precio (regla en candado-precio.ts).
+  const cobrado = await cobradoTraslado(c.env.DB, id);
+  const { pagado_completo, tiene_pagos } = await estadoCobro(c.env.DB, id);
+  return c.json({
+    reserva,
+    hermanos,
+    cobrado,
+    pagado_completo,
+    puede_editar_precio: !pagado_completo || c.get("usuario").rol === "admin",
+    puede_cambiar_moneda: !tiene_pagos,
+  });
 });
 
 // ════════════════════════════════════════════════════════════════════════

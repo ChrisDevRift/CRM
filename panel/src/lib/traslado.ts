@@ -298,7 +298,11 @@ function puntaje(a: Ancla, q: string) {
   }
   return mejor;
 }
-function propias(rol: "o" | "d", texto: string): Ancla[] {
+function propias(
+  rol: "o" | "d",
+  texto: string,
+  zona: number | null = null, // solo lugares de esta zona
+): Ancla[] {
   const orden =
     rol === "o"
       ? ["airport", "hotel", "attraction", "zone"]
@@ -308,11 +312,16 @@ function propias(rol: "o" | "d", texto: string): Ancla[] {
     return i < 0 ? 9 : i;
   };
   const q = norm(texto);
+  const anclas = zona
+    ? catalogo.anclas.filter(
+        (a) => (a.zona_id ?? zonaPorGPS(a.lat, a.lng)) === zona,
+      )
+    : catalogo.anclas;
   const base = q
-    ? catalogo.anclas
+    ? anclas
         .map((a) => ({ a, s: puntaje(a, q) }))
         .filter((x) => x.s > 0)
-    : catalogo.anclas.filter((a) => a.destacado).map((a) => ({ a, s: 0 }));
+    : anclas.filter((a) => a.destacado).map((a) => ({ a, s: 0 }));
   return base
     .sort(
       (x, y) => y.s - x.s || rt(x.a.tipo) - rt(y.a.tipo) || x.a.rank - y.a.rank,
@@ -327,7 +336,10 @@ export function iniciarLugar(
   rol: "o" | "d",
   L: () => Lugar,
   alCambiar: () => void,
+  // zonaFija: se puede cambiar el texto (p. ej. el hotel) pero nunca la zona, que es la que fija el precio.
+  opciones: { zonaFija?: () => boolean } = {},
 ) {
+  const zonaFija = () => opciones.zonaFija?.() === true;
   const input = $<HTMLInputElement>(".lg-input", raiz);
   const pop = $<HTMLDivElement>(".lg-pop", raiz);
   const ul = $<HTMLUListElement>(".lg-ul", raiz);
@@ -353,6 +365,15 @@ export function iniciarLugar(
       sel.hidden = true;
       return;
     }
+    if (zonaFija()) {
+      chip.textContent = l.zona_id
+        ? `📍 ${zonaNombre(l.zona_id)} (zona fija)`
+        : "Sin zona";
+      chip.className = l.zona_id ? "chip ok" : "chip";
+      btn.hidden = true;
+      sel.hidden = true;
+      return;
+    }
     if (l.zona_id) {
       chip.textContent = `📍 ${zonaNombre(l.zona_id)}${l.auto ? "" : " (manual)"}`;
       chip.className = "chip ok";
@@ -373,7 +394,7 @@ export function iniciarLugar(
   }
   function fijar(p: Partial<Lugar>) {
     escribiendo = false;
-    Object.assign(L(), p);
+    Object.assign(L(), zonaFija() ? { texto: p.texto ?? L().texto } : p);
     pintarChip();
     alCambiar();
   }
@@ -426,7 +447,11 @@ export function iniciarLugar(
   async function pintarLista(texto: string) {
     // Lugares propios, agrupados por tipo como en la web
     const grupos = new Map<string, Ancla[]>();
-    for (const a of propias(rol, texto)) {
+    for (const a of propias(
+      rol,
+      texto,
+      zonaFija() ? L().zona_id : null,
+    )) {
       if (!grupos.has(a.tipo)) grupos.set(a.tipo, []);
       grupos.get(a.tipo)!.push(a);
     }
@@ -483,6 +508,13 @@ export function iniciarLugar(
                 );
             }
             if (input.value !== nombre) return; // la persona cambió el campo mientras tanto
+            const actual = L().zona_id;
+            if (zonaFija() && zona && actual && zona !== actual) {
+              input.value = L().texto;
+              chip.textContent = `Ese lugar está en ${zonaNombre(zona)}: elige uno en ${zonaNombre(actual)}`;
+              chip.className = "chip mal";
+              return;
+            }
             fijar({
               texto: nombre,
               zona_id: zona,
@@ -509,14 +541,20 @@ export function iniciarLugar(
   });
   input.addEventListener("input", () => {
     // Al teclear se pierde la zona detectada: hay que volver a elegir una sugerencia o una zona.
-    escribiendo = true;
-    Object.assign(L(), {
-      texto: input.value.trim(),
-      zona_id: null,
-      ancla_id: null,
-      tipo: null,
-      auto: true,
-    });
+    // Con zona fija solo cambia el texto.
+    escribiendo = !zonaFija();
+    Object.assign(
+      L(),
+      zonaFija()
+        ? { texto: input.value.trim() }
+        : {
+            texto: input.value.trim(),
+            zona_id: null,
+            ancla_id: null,
+            tipo: null,
+            auto: true,
+          },
+    );
     pintarChip();
     alCambiar();
     window.clearTimeout(t);
@@ -677,6 +715,7 @@ export function iniciarExtras(
   let tarifa = inicial.tarifa ?? null;
   let veh = "";
   let pax = 1;
+  let bloqueado = false; // tarifa y sillas (con costo) no se pueden cambiar
   // Una reserva guardada conserva sus bebidas mientras no se cambie su tarifa ni su vehículo.
   let origen: { tarifa: Extras["tarifa"]; veh: string } | null = null;
   const campos = {} as Record<CampoNum, HTMLInputElement>;
@@ -738,6 +777,7 @@ export function iniciarExtras(
         b.type = "button";
         b.className = t === tarifa ? "on" : "";
         b.textContent = TARIFAS[t];
+        b.disabled = bloqueado;
         b.addEventListener("click", () => {
           tarifa = t;
           pintar();
@@ -760,6 +800,12 @@ export function iniciarExtras(
   pintar();
   return {
     leer,
+    /** Bloquea lo que afecta el precio: tarifa y sillas. Las bebidas de cortesía siguen editables. */
+    bloquear(no: boolean) {
+      bloqueado = no;
+      for (const [k] of SILLAS) campos[k].disabled = no;
+      pintar();
+    },
     /** Avisa del vehículo y los pasajeros actuales: de ellos dependen las bebidas. */
     actualizar(v: string, p: number) {
       if (v === veh && p === pax) return;
