@@ -1,3 +1,4 @@
+//api/src/types.ts
 export type Bindings = {
   DB: D1Database;
   ENVIRONMENT: string;
@@ -22,4 +23,10 @@ export type Bindings = {
   CRM_API_TOKEN: string;
   /** URL del worker de pagos (sin "/" final). El CRM le pide los precios sugeridos. */
   PAYMENTS_WORKER_URL: string;
+  /** Llave de Resend para enviar correos (secreto: `wrangler secret put RESEND_API_KEY`). */
+  RESEND_API_KEY: string;
+  /** Token del bot de Telegram del CRM (secreto: `wrangler secret put TELEGRAM_CRM_BOT_TOKEN`). */
+  TELEGRAM_CRM_BOT_TOKEN: string;
+  /** Secreto que Telegram envía en cada petición al webhook (16 a 256 caracteres: letras, números, _ y -). */
+  TELEGRAM_WEBHOOK_SECRET: string;
 };

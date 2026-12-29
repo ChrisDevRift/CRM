@@ -20,3 +20,9 @@ CORS_ORIGIN = "https://crm.luxurytransfersriviera.com.mx"
 # Origen del panel en dev — ajusta/agrega el de producción cuando exista. 
 # URL del worker de pagos (sin "/" final), para sugerir precios al crear reservas a mano.
 PAYMENTS_WORKER_URL = "https://pruebas.luxurytransfersriviera2025.workers.dev"
+PAGO_RETORNO_URL = "https://luxurytransfersriviera.com.mx/thank-you"
+
+
+# Procesa la cola de notificaciones cada minuto.
+[triggers]
+crons = ["* * * * *"]

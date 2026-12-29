@@ -7,3 +7,9 @@ dist/
 *.log
 .DS_Store
 crear-usuario.sql
+api/.dev.vars
+panel/.env
+
+Comandos.md
+Temporal.md
+Comandos.md

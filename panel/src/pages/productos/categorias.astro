@@ -1,0 +1,201 @@
+---
+// panel/src/pages/productos/categorias.astro
+import AppLayout from '../../layouts/AppLayout.astro';
+---
+<AppLayout title="Categorías">
+  <a class="volver" href="/productos">← Productos</a>
+  <h1>Categorías de productos</h1>
+  <p class="muted">Agrupan los productos en el catálogo. Se desactivan en lugar de borrarse.</p>
+
+  <div class="lista">
+    <div class="fila fila--header">
+      <span>Nombre (español)</span>
+      <span>Nombre (inglés)</span>
+      <span>Orden</span>
+      <span>Activa</span>
+      <span>Productos</span>
+      <span></span>
+    </div>
+    <p id="lista-msg" class="muted">Cargando…</p>
+    <div id="lista-filas"></div>
+  </div>
+  <p id="cat-error" class="error" role="alert" hidden></p>
+</AppLayout>
+
+<style>
+  h1 {
+    font-size: 1.5rem;
+    font-weight: 600;
+    margin: 8px 0 8px;
+  }
+  .muted {
+    color: var(--text-muted);
+    font-size: 0.9rem;
+  }
+  .volver {
+    font-size: 0.85rem;
+    color: var(--text-muted);
+    text-decoration: none;
+  }
+  .volver:hover {
+    color: var(--accent);
+  }
+  .error {
+    color: var(--error);
+    font-size: 0.9rem;
+    margin-top: 16px;
+  }
+  .lista {
+    margin-top: 20px;
+    overflow-x: auto;
+  }
+  .lista :global(.fila) {
+    display: grid;
+    grid-template-columns: minmax(160px, 1fr) minmax(160px, 1fr) 80px 70px 90px 110px;
+    min-width: 760px;
+    gap: 12px;
+    align-items: center;
+    padding: 10px 4px;
+    border-bottom: 1px solid var(--border);
+    font-size: 0.9rem;
+  }
+  .lista :global(.fila--header) {
+    color: var(--text-muted);
+    font-size: 0.8rem;
+  }
+  .lista :global(.fila--nueva) {
+    background: var(--surface);
+  }
+  .lista :global(.fila input[type='text']),
+  .lista :global(.fila input[type='number']) {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    color: var(--text);
+    border-radius: var(--radius);
+    padding: 6px 8px;
+    font-family: var(--font-body);
+    font-size: 0.9rem;
+    width: 100%;
+    box-sizing: border-box;
+  }
+  .lista :global(.fila button) {
+    background: var(--accent);
+    color: var(--on-accent);
+    border: none;
+    border-radius: var(--radius);
+    padding: 7px 12px;
+    font-weight: 600;
+    font-size: 0.82rem;
+    cursor: pointer;
+  }
+  .lista :global(.fila button:disabled) {
+    opacity: 0.6;
+    cursor: default;
+  }
+</style>
+
+<script>
+  import { API_URL } from '../../lib/api';
+  import { confirmarGuardado } from '../../lib/aviso';
+
+  type Cat = { id: number; nombre_es: string; nombre_en: string; orden: number; activo: number; productos: number };
+
+  const filas = document.querySelector<HTMLDivElement>('#lista-filas')!;
+  const msg = document.querySelector<HTMLParagraphElement>('#lista-msg')!;
+  const errorEl = document.querySelector<HTMLParagraphElement>('#cat-error')!;
+
+  let usuario: { rol: string; permisos?: string[] } | null = null;
+  const puedeEditar = () => !!usuario && (usuario.rol === 'admin' || (usuario.permisos ?? []).includes('productos.editar'));
+
+  function entrada(tipo: 'text' | 'number', valor: string, max?: number): HTMLInputElement {
+    const i = document.createElement('input');
+    i.type = tipo;
+    i.value = valor;
+    if (max) i.maxLength = max;
+    return i;
+  }
+
+  function fila(c: Cat | null): HTMLElement {
+    const f = document.createElement('div');
+    f.className = 'fila' + (c ? '' : ' fila--nueva');
+    const es = entrada('text', c?.nombre_es ?? '', 60);
+    const en = entrada('text', c?.nombre_en ?? '', 60);
+    if (!c) {
+      es.placeholder = 'Nueva categoría (español)';
+      en.placeholder = 'New category (English)';
+    }
+    const orden = entrada('number', String(c?.orden ?? 0));
+    const activo = document.createElement('input');
+    activo.type = 'checkbox';
+    activo.checked = c ? c.activo === 1 : true;
+    const cuenta = document.createElement('span');
+    cuenta.textContent = c ? String(c.productos) : '';
+    const boton = document.createElement('button');
+    boton.type = 'button';
+    boton.textContent = c ? 'Guardar' : 'Agregar';
+
+    if (!puedeEditar()) {
+      [es, en, orden, activo].forEach((x) => (x.disabled = true));
+      boton.hidden = true;
+    }
+
+    boton.addEventListener('click', async () => {
+      errorEl.hidden = true;
+      boton.disabled = true;
+      const res = await fetch(c ? `${API_URL}/productos/categorias/${c.id}` : `${API_URL}/productos/categorias`, {
+        method: c ? 'PATCH' : 'POST',
+        credentials: 'include',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ nombre_es: es.value.trim(), nombre_en: en.value.trim(), orden: orden.value, activo: activo.checked }),
+      }).catch(() => null);
+      boton.disabled = false;
+      if (res && res.status === 401) {
+        window.location.href = '/login';
+        return;
+      }
+      const data = res ? await res.json().catch(() => ({})) : {};
+      if (!res || !res.ok) {
+        errorEl.textContent = data.error ?? 'No se pudo guardar.';
+        errorEl.hidden = false;
+        return;
+      }
+      const eleccion = await confirmarGuardado({
+        titulo: c ? 'Categoría guardada' : 'Categoría creada',
+        mensaje: 'Los cambios de la categoría se guardaron correctamente.',
+        volverHref: '/productos',
+        volverTexto: 'Volver a Productos',
+        seguirTexto: 'Seguir en categorías',
+      });
+      if (eleccion === 'seguir') cargar();
+    });
+
+    f.append(es, en, orden, activo, cuenta, boton);
+    return f;
+  }
+
+  async function cargar() {
+    const res = await fetch(`${API_URL}/productos/categorias`, { credentials: 'include' });
+    if (res.status === 401) {
+      window.location.href = '/login';
+      return;
+    }
+    if (res.status === 403) {
+      msg.textContent = 'No tienes permiso para ver las categorías.';
+      return;
+    }
+    if (!res.ok) {
+      msg.textContent = 'No se pudieron cargar las categorías.';
+      return;
+    }
+    const { categorias }: { categorias: Cat[] } = await res.json();
+    msg.hidden = true;
+    filas.replaceChildren();
+    if (puedeEditar()) filas.append(fila(null));
+    for (const c of categorias) filas.append(fila(c));
+  }
+
+  document.addEventListener('auth-ready', (e) => {
+    usuario = (e as CustomEvent).detail.usuario;
+    cargar();
+  });
+</script>

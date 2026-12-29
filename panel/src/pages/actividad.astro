@@ -1,0 +1,341 @@
+---
+// panel/src/pages/actividad.astro
+import AppLayout from "../layouts/AppLayout.astro";
+---
+
+<AppLayout title="Actividad">
+  <h1>Actividad</h1>
+  <p class="muted">
+    Quién hizo qué en el CRM. Los cambios de cada reserva, con su antes y
+    después, también están en el historial de esa reserva.
+  </p>
+
+  <div id="chips" class="chips" hidden></div>
+
+  <div class="lista">
+    <div class="fila fila--header">
+      <span>Fecha</span>
+      <span>Usuario</span>
+      <span>Qué pasó</span>
+    </div>
+    <p id="lista-msg" class="muted">
+      Cargando…
+    </p>
+    <div id="lista-filas"></div>
+  </div>
+  <button id="mas" class="mas" hidden>
+    Cargar más
+  </button>
+</AppLayout>
+
+<style>
+  h1 {
+    font-size: 1.5rem;
+    font-weight: 600;
+    margin: 8px 0 8px;
+  }
+  .muted {
+    color: var(--text-muted);
+    font-size: 0.9rem;
+  }
+  .chips {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    margin-top: 16px;
+  }
+  .chips :global(.chip) {
+    background: transparent;
+    border: 1px solid var(--border);
+    color: var(--text-muted);
+    border-radius: 999px;
+    padding: 4px 12px;
+    font-size: 0.8rem;
+    cursor: pointer;
+  }
+  .chips :global(.chip--on) {
+    border-color: var(--accent);
+    color: var(--accent);
+  }
+  .lista {
+    margin-top: 20px;
+    overflow-x: auto;
+  }
+  .lista :global(.fila) {
+    display: grid;
+    grid-template-columns: 150px 160px minmax(260px, 1fr);
+    min-width: 600px;
+    gap: 12px;
+    align-items: start;
+    padding: 10px 4px;
+    border-bottom: 1px solid var(--border);
+    font-size: 0.88rem;
+  }
+  .lista :global(.fila[hidden]) {
+    display: none;
+  }
+  .lista :global(.fila--header) {
+    color: var(--text-muted);
+    font-size: 0.8rem;
+  }
+  .lista :global(.fila__apagado) {
+    color: var(--text-muted);
+  }
+  .lista :global(.fila__alerta) {
+    color: var(--error);
+  }
+  .lista :global(.fila__det) {
+    display: block;
+    margin-top: 2px;
+    color: var(--text-muted);
+    font-size: 0.82rem;
+    line-height: 1.4;
+  }
+  .lista :global(.fila__ver) {
+    margin-left: 8px;
+    font-size: 0.82rem;
+  }
+  .mas {
+    margin-top: 16px;
+    background: transparent;
+    border: 1px solid var(--border);
+    color: var(--text);
+    border-radius: var(--radius);
+    padding: 8px 16px;
+    cursor: pointer;
+  }
+</style>
+
+<script>
+  import { API_URL } from "../lib/api";
+
+  const ACCIONES: Record<string, string> = {
+    "login.ok": "Inició sesión",
+    "login.fallido": "Intento de acceso fallido",
+    "password.cambiar": "Cambió su contraseña",
+    "usuario.crear": "Creó un usuario",
+    "usuario.editar": "Editó un usuario",
+    "usuario.password": "Restableció una contraseña",
+    "usuario.eliminar": "Eliminó un usuario",
+    "cupon.crear": "Creó un cupón",
+    "cupon.editar": "Editó un cupón",
+    "producto.crear": "Creó un producto",
+    "producto.editar": "Editó un producto",
+    "categoria.crear": "Creó una categoría de productos",
+    "categoria.editar": "Editó una categoría de productos",
+    "config.editar": "Cambió la configuración",
+    "notificacion.reintentar": "Reintentó una notificación",
+    "notificacion.cancelar": "Canceló una notificación",
+    "comentario.moderar": "Moderó un comentario",
+    "telegram.vincular": "Vinculó su cuenta de Telegram",
+    "telegram.desvincular": "Desvinculó su cuenta de Telegram",
+    "telegram.registrar": "Registró el webhook de Telegram",
+    "telegram.autorizar_grupo": "Autorizó un grupo de Telegram",
+    "voucher.enlace": "Obtuvo el enlace de un voucher",
+    "reserva.crear": "Creó una reserva manual",
+    "reserva.confirmar": "Confirmó una reserva",
+    "reserva.cancelar": "Canceló una reserva",
+    "reserva.reactivar": "Reactivó una reserva",
+    "reserva.reabrir": "Reabrió una reserva completada",
+    "cliente.fusionar": "Fusionó dos clientes",
+    "reserva.reembolso_stripe":
+      "Reembolso hecho en Stripe, registrado automáticamente",
+    "cliente.editar": "Editó los datos de un cliente",
+    "cliente.contacto": "Cambió los medios de contacto de un cliente",
+    "reserva.asignar": "Asignó o cambió chofer o unidad de un servicio",
+    "operacion.catalogo": "Cambió el catálogo de choferes o unidades",
+    "reserva.servicio": "Cambió el estado del servicio de un vehículo",
+    "pago.registrar": "Registró un cobro",
+    "pago.anular": "Anuló un cobro",
+    "pago.enlace": "Generó un enlace de pago",
+    "pago.enlace_cancelar": "Canceló un enlace de pago",
+  };
+
+  // Agrupa las acciones por tema para poder filtrar.
+  const CATEGORIAS: Record<string, string> = {
+    login: "Accesos",
+    password: "Accesos",
+    usuario: "Usuarios",
+    cupon: "Cupones",
+    producto: "Productos",
+    categoria: "Productos",
+    config: "Configuración",
+    notificacion: "Notificaciones",
+    comentario: "Comentarios",
+    telegram: "Telegram",
+    voucher: "Vouchers",
+    reserva: "Reservas",
+    cliente: "Clientes",
+  };
+  const categoriaDe = (accion: string) =>
+    CATEGORIAS[accion.split(".")[0]] ?? "Otros";
+
+  // Nombres legibles para las claves más comunes del detalle.
+  const CLAVES: Record<string, string> = {
+    codigo: "Código",
+    nombre: "Nombre",
+    email: "Correo",
+    motivo: "Motivo",
+    reembolso: "Reembolso",
+    traslados: "Traslados",
+    venta: "Es venta",
+    estado: "Estado",
+    rol: "Rol",
+    activo: "Activo",
+  };
+  const etiqueta = (k: string) =>
+    CLAVES[k] ?? k.replace(/_/g, " ").replace(/^./, (c) => c.toUpperCase());
+
+  function valor(v: unknown): string {
+    if (v === null || v === undefined || v === "") return "";
+    if (typeof v === "boolean") return v ? "sí" : "no";
+    if (Array.isArray(v)) return v.map(valor).filter(Boolean).join(", ");
+    if (typeof v === "object")
+      return Object.entries(v as Record<string, unknown>)
+        .map(([k, x]) => {
+          const t = valor(x);
+          return t ? `${etiqueta(k)}: ${t}` : "";
+        })
+        .filter(Boolean)
+        .join(", ");
+    return String(v);
+  }
+
+  function detalleLegible(d: unknown): string {
+    if (!d) return "";
+    if (typeof d !== "object") return String(d);
+    return Object.entries(d as Record<string, unknown>)
+      .map(([k, v]) => {
+        const t = valor(v);
+        return t ? `${etiqueta(k)}: ${t}` : "";
+      })
+      .filter(Boolean)
+      .join(" · ");
+  }
+
+  // Si el API manda entidad e id, la fila lleva un enlace "Ver".
+  const RUTAS: Record<string, string> = {
+    reserva: "/reservas/",
+    cliente: "/clientes/",
+    cupon: "/cupones/",
+  };
+
+  const filas = document.querySelector<HTMLDivElement>("#lista-filas")!;
+  const msg = document.querySelector<HTMLParagraphElement>("#lista-msg")!;
+  const mas = document.querySelector<HTMLButtonElement>("#mas")!;
+  const chips = document.querySelector<HTMLDivElement>("#chips")!;
+  const PAGINA = 100;
+  let offset = 0;
+  let filtro = "";
+  const categorias = new Set<string>();
+
+  function celda(texto: string, clase = ""): HTMLSpanElement {
+    const s = document.createElement("span");
+    s.textContent = texto;
+    if (clase) s.className = clase;
+    return s;
+  }
+
+  function aplicarFiltro() {
+    filas.querySelectorAll<HTMLElement>(".fila").forEach((f) => {
+      f.hidden = !!filtro && f.dataset.cat !== filtro;
+    });
+  }
+
+  function pintarChips() {
+    chips.replaceChildren();
+    for (const c of ["", ...[...categorias].sort()]) {
+      const b = document.createElement("button");
+      b.type = "button";
+      b.className = c === filtro ? "chip chip--on" : "chip";
+      b.textContent = c || "Todo";
+      b.addEventListener("click", () => {
+        filtro = c;
+        aplicarFiltro();
+        pintarChips();
+      });
+      chips.append(b);
+    }
+    chips.hidden = categorias.size < 2;
+  }
+
+  async function cargar() {
+    const res = await fetch(
+      `${API_URL}/usuarios/actividad?limit=${PAGINA}&offset=${offset}`,
+      { credentials: "include" },
+    );
+    if (res.status === 401) {
+      window.location.href = "/login";
+      return;
+    }
+    if (res.status === 403) {
+      msg.textContent = "Solo el administrador puede ver esta sección.";
+      return;
+    }
+    if (!res.ok) {
+      msg.textContent = "No se pudo cargar la actividad.";
+      return;
+    }
+    const { actividad } = await res.json();
+    if (!actividad.length && offset === 0) {
+      msg.textContent = "Todavía no hay actividad registrada.";
+      return;
+    }
+    msg.hidden = true;
+
+    for (const a of actividad) {
+      const fila = document.createElement("div");
+      fila.className = "fila";
+      const cat = categoriaDe(String(a.accion));
+      fila.dataset.cat = cat;
+      categorias.add(cat);
+
+      const que = document.createElement("span");
+      const titulo = document.createElement("strong");
+      titulo.textContent = ACCIONES[a.accion] ?? a.accion;
+      if (a.accion === "login.fallido") titulo.className = "fila__alerta";
+      que.append(titulo);
+
+      const ruta = RUTAS[a.entidad];
+      if (ruta && a.entidad_id) {
+        const ver = document.createElement("a");
+        ver.className = "fila__ver";
+        ver.href = `${ruta}${a.entidad_id}`;
+        ver.textContent = "Ver";
+        que.append(ver);
+      }
+
+      const det = detalleLegible(a.detalle);
+      if (det) {
+        const p = document.createElement("small");
+        p.className = "fila__det";
+        p.title = det;
+        p.textContent = det.length > 200 ? det.slice(0, 197) + "…" : det;
+        que.append(p);
+      }
+
+      fila.append(
+        celda(
+          new Date(String(a.created_at).replace(" ", "T") + "Z").toLocaleString(
+            "es-MX",
+            {
+              timeZone: "America/Cancun",
+              dateStyle: "medium",
+              timeStyle: "short",
+            },
+          ),
+        ),
+        celda(a.usuario ?? "—", a.usuario ? "" : "fila__apagado"),
+        que,
+      );
+      filas.append(fila);
+    }
+    offset += actividad.length;
+    mas.hidden = actividad.length < PAGINA;
+    pintarChips();
+    aplicarFiltro();
+  }
+
+  mas.addEventListener("click", cargar);
+  document.addEventListener("auth-ready", cargar);
+</script>

@@ -1,3 +1,4 @@
+// api/src/lib/service-auth.ts
 import type { MiddlewareHandler } from 'hono';
 import type { Bindings } from '../types';
 

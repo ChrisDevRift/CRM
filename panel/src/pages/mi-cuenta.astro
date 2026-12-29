@@ -1,0 +1,315 @@
+---
+// panel/src/pages/mi-cuenta.astro
+import AppLayout from "../layouts/AppLayout.astro";
+---
+
+<AppLayout title="Mi cuenta">
+  <h1>Mi cuenta</h1>
+  <p id="aviso" class="aviso" hidden>
+    Tu contraseña es provisional. Para continuar, elige una nueva contraseña
+    personal.
+  </p>
+  <p id="datos" class="muted"></p>
+
+  <form id="pw-form" class="form">
+    <h2>Cambiar contraseña</h2>
+    <label class="campo"
+      ><span>Contraseña actual</span><input
+        name="actual"
+        type="password"
+        autocomplete="current-password"
+        required
+      /></label
+    >
+    <label class="campo"
+      ><span>Nueva contraseña (mínimo 10 caracteres)</span><input
+        name="nueva"
+        type="password"
+        autocomplete="new-password"
+        minlength="10"
+        required
+      /></label
+    >
+    <label class="campo"
+      ><span>Repite la nueva contraseña</span><input
+        name="repite"
+        type="password"
+        autocomplete="new-password"
+        minlength="10"
+        required
+      /></label
+    >
+    <p id="pw-error" class="error" role="alert" hidden></p>
+    <div class="acciones">
+      <button type="submit" id="pw-guardar">Cambiar contraseña</button>
+      <span id="pw-ok" class="muted"></span>
+    </div>
+  </form>
+  <section id="tg" class="tg" hidden>
+    <h2>Telegram</h2>
+    <p id="tg-estado" class="muted"></p>
+    <div id="tg-codigo" class="tg-codigo" hidden></div>
+    <div class="tg-acciones">
+      <button type="button" id="tg-generar"
+        >Generar código de vinculación</button
+      >
+      <button type="button" id="tg-desvincular" class="tg-sec" hidden
+        >Desvincular</button
+      >
+    </div>
+    <p id="tg-error" class="tg-error" hidden></p>
+  </section>
+</AppLayout>
+
+<style>
+  h1 {
+    font-size: 1.5rem;
+    font-weight: 600;
+    margin: 8px 0 16px;
+  }
+  h2 {
+    font-size: 0.95rem;
+    font-weight: 600;
+    margin: 24px 0 12px;
+  }
+  .muted {
+    color: var(--text-muted);
+    font-size: 0.9rem;
+  }
+  .aviso {
+    background: var(--surface-2);
+    border-left: 3px solid var(--accent);
+    padding: 10px 14px;
+    font-size: 0.9rem;
+    max-width: 480px;
+  }
+  .form {
+    max-width: 420px;
+  }
+  .campo {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    margin-bottom: 14px;
+  }
+  .campo span {
+    font-size: 0.85rem;
+    color: var(--text-muted);
+  }
+  .campo input {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    color: var(--text);
+    border-radius: var(--radius);
+    padding: 8px 10px;
+    font-family: var(--font-body);
+    font-size: 0.9rem;
+  }
+  .error {
+    color: var(--error);
+    font-size: 0.9rem;
+  }
+  .acciones {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    margin-top: 8px;
+  }
+  .acciones button {
+    background: var(--accent);
+    color: var(--on-accent);
+    border: none;
+    border-radius: var(--radius);
+    padding: 10px 22px;
+    font-weight: 600;
+    font-size: 0.9rem;
+    cursor: pointer;
+  }
+  .acciones button:disabled {
+    opacity: 0.6;
+    cursor: default;
+  }
+  .tg {
+    margin-top: 36px;
+    padding-top: 24px;
+    border-top: 1px solid var(--border);
+    max-width: 480px;
+  }
+  .tg h2 {
+    font-size: 1.1rem;
+    font-weight: 600;
+    margin: 0 0 8px;
+  }
+  .tg-codigo {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: 14px 16px;
+    margin: 12px 0;
+    font-size: 0.9rem;
+    line-height: 1.6;
+  }
+  .tg-codigo strong {
+    font-size: 1.5rem;
+    letter-spacing: 0.15em;
+    color: var(--accent);
+  }
+  .tg-acciones {
+    display: flex;
+    gap: 10px;
+    margin-top: 12px;
+  }
+  .tg-acciones button {
+    background: var(--accent);
+    color: var(--on-accent);
+    border: none;
+    border-radius: var(--radius);
+    padding: 9px 16px;
+    font-weight: 600;
+    font-size: 0.9rem;
+    cursor: pointer;
+  }
+  .tg-acciones .tg-sec {
+    background: transparent;
+    border: 1px solid var(--border);
+    color: var(--text);
+    font-weight: 500;
+  }
+  .tg-error {
+    color: var(--error);
+    font-size: 0.9rem;
+    margin-top: 10px;
+  }
+</style>
+
+<script>
+  import { API_URL } from "../lib/api";
+  import { confirmarGuardado } from "../lib/aviso";
+
+  const primera =
+    new URLSearchParams(window.location.search).get("primera") === "1";
+  const form = document.querySelector<HTMLFormElement>("#pw-form")!;
+  const errorEl = document.querySelector<HTMLElement>("#pw-error")!;
+  const okEl = document.querySelector<HTMLElement>("#pw-ok")!;
+  const campo = (n: string) => form.elements.namedItem(n) as HTMLInputElement;
+
+  document.addEventListener("auth-ready", (e) => {
+    const { usuario } = (e as CustomEvent).detail;
+    document.querySelector<HTMLElement>("#datos")!.textContent =
+      `${usuario.nombre} · ${usuario.email} · ${usuario.rol === "admin" ? "Administrador" : "Agente"}`;
+    if (primera || usuario.debeCambiarPassword)
+      document.querySelector<HTMLElement>("#aviso")!.hidden = false;
+  });
+
+  form.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    errorEl.hidden = true;
+    okEl.textContent = "";
+    if (campo("nueva").value !== campo("repite").value) {
+      errorEl.textContent = "Las contraseñas nuevas no coinciden.";
+      errorEl.hidden = false;
+      return;
+    }
+    const boton = document.querySelector<HTMLButtonElement>("#pw-guardar")!;
+    boton.disabled = true;
+    const res = await fetch(`${API_URL}/auth/cambiar-password`, {
+      method: "POST",
+      credentials: "include",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        actual: campo("actual").value,
+        nueva: campo("nueva").value,
+      }),
+    }).catch(() => null);
+    boton.disabled = false;
+    if (res && res.status === 401) {
+      window.location.href = "/login";
+      return;
+    }
+    const data = res ? await res.json().catch(() => ({})) : {};
+    if (!res || !res.ok) {
+      errorEl.textContent = data.error ?? "No se pudo cambiar la contraseña.";
+      errorEl.hidden = false;
+      return;
+    }
+    form.reset();
+    okEl.textContent = "";
+    await confirmarGuardado({
+      titulo: "Contraseña actualizada",
+      mensaje: primera
+        ? "Tu contraseña personal ya quedó guardada. Ya puedes usar el panel."
+        : "Tu contraseña se cambió correctamente y se cerraron tus otras sesiones.",
+      volverHref: "/",
+      volverTexto: primera ? "Continuar al panel" : "Ir al inicio",
+      seguirTexto: "Quedarme aquí",
+      soloVolver: primera,
+    });
+  });
+  // ── Telegram ──
+  const tg = document.querySelector<HTMLElement>("#tg")!;
+  const tgEstado = document.querySelector<HTMLElement>("#tg-estado")!;
+  const tgCodigo = document.querySelector<HTMLElement>("#tg-codigo")!;
+  const tgGenerar = document.querySelector<HTMLButtonElement>("#tg-generar")!;
+  const tgDesvincular =
+    document.querySelector<HTMLButtonElement>("#tg-desvincular")!;
+  const tgError = document.querySelector<HTMLElement>("#tg-error")!;
+
+  async function cargarTelegram() {
+    const res = await fetch(`${API_URL}/telegram/estado`, {
+      credentials: "include",
+    }).catch(() => null);
+    if (!res || !res.ok) return;
+    const d = await res.json();
+    if (!d.habilitado) return; // el bot está apagado: la sección no aparece
+    tg.hidden = false;
+    tgCodigo.hidden = true;
+    tgError.hidden = true;
+    tgEstado.textContent = d.enlazado
+      ? `Vinculado${d.telegram_usuario ? " como @" + d.telegram_usuario : ""}. Ya puedes consultar reservas desde el bot.`
+      : "No vinculado. Genera un código y envíalo al bot desde tu cuenta de Telegram.";
+    tgGenerar.hidden = d.enlazado;
+    tgDesvincular.hidden = !d.enlazado;
+  }
+
+  tgGenerar.addEventListener("click", async () => {
+    tgError.hidden = true;
+    const res = await fetch(`${API_URL}/telegram/codigo`, {
+      method: "POST",
+      credentials: "include",
+    }).catch(() => null);
+    const d = res ? await res.json().catch(() => ({})) : {};
+    if (!res || !res.ok) {
+      tgError.textContent = d.error ?? "No se pudo generar el código.";
+      tgError.hidden = false;
+      return;
+    }
+    tgCodigo.replaceChildren();
+    const bot = d.bot ? `@${d.bot}` : "el bot del CRM";
+    tgCodigo.append(
+      document.createTextNode(
+        `Abre ${bot} en Telegram y envía este mensaje (vence en ${d.expira_min} minutos):`,
+      ),
+      document.createElement("br"),
+    );
+    const fuerte = document.createElement("strong");
+    fuerte.textContent = `/vincular ${d.codigo}`;
+    tgCodigo.append(fuerte);
+    tgCodigo.hidden = false;
+  });
+
+  tgDesvincular.addEventListener("click", async () => {
+    if (!confirm("¿Desvincular tu cuenta de Telegram?")) return;
+    const res = await fetch(`${API_URL}/telegram/desvincular`, {
+      method: "POST",
+      credentials: "include",
+    }).catch(() => null);
+    if (!res || !res.ok) {
+      tgError.textContent = "No se pudo desvincular.";
+      tgError.hidden = false;
+      return;
+    }
+    cargarTelegram();
+  });
+
+  document.addEventListener("auth-ready", cargarTelegram);
+</script>

@@ -7,73 +7,283 @@ const { id } = Astro.params;
 
 <AppLayout title="Reserva">
   <div id="detalle-root" data-id={id}>
-    <p id="detalle-msg" class="muted">Cargando…</p>
+    <p id="detalle-msg" class="muted">
+      Cargando…
+    </p>
 
     <div id="detalle" hidden>
       <div class="encabezado">
         <h1 id="d-codigo"></h1>
         <span id="d-estado-badge" class="badge"></span>
-        <a id="d-editar" class="boton-sec" href="#">Editar</a>
+        <span id="d-sin-chofer" class="badge badge--alerta" hidden>
+          Sin chofer
+        </span>
+        <a
+          id="d-editar"
+          class="boton-sec"
+          href="#"
+          data-permiso="reservas.editar"
+        >
+          Editar
+        </a>
+        <button id="d-voucher" class="boton-sec" type="button" hidden>
+          Voucher
+        </button>
       </div>
 
       <div class="grid">
         <section>
           <h2>Cliente</h2>
           <dl>
-            <dt>Nombre</dt><dd id="d-cliente-nombre"></dd>
-            <dt>Correo</dt><dd id="d-cliente-email"></dd>
-            <dt>Teléfono</dt><dd id="d-cliente-telefono"></dd>
+            <dt>Nombre</dt>
+            <dd id="d-cliente-nombre"></dd>
+            <dt>Correo</dt>
+            <dd id="d-cliente-email"></dd>
+            <dt>Teléfono</dt>
+            <dd id="d-cliente-telefono"></dd>
           </dl>
         </section>
 
         <section>
           <h2>Servicio</h2>
           <dl>
-            <dt>Origen</dt><dd id="d-origen"></dd>
-            <dt>Destino</dt><dd id="d-destino"></dd>
-            <dt>Fecha y hora</dt><dd id="d-fecha"></dd>
-            <dt>Regreso</dt><dd id="d-regreso"></dd>
-            <dt>Vuelo</dt><dd id="d-vuelo"></dd>
-            <dt>Pasajeros</dt><dd id="d-pasajeros"></dd>
-            <dt>Vehículo</dt><dd id="d-vehiculo"></dd>
-            <dt>Tipo de viaje</dt><dd id="d-tipo-viaje"></dd>
-            <dt>Duración</dt><dd id="d-duracion"></dd>
-            <dt>Landing</dt><dd id="d-landing"></dd>
-            <dt>Fuente</dt><dd id="d-fuente"></dd>
+            <dt>Origen</dt>
+            <dd id="d-origen"></dd>
+            <dt>Destino</dt>
+            <dd id="d-destino"></dd>
+            <dt>Fecha y hora</dt>
+            <dd id="d-fecha"></dd>
+            <dt>Regreso</dt>
+            <dd id="d-regreso"></dd>
+            <dt>Vuelo</dt>
+            <dd id="d-vuelo"></dd>
+            <dt>Pasajeros</dt>
+            <dd id="d-pasajeros"></dd>
+            <dt>Vehículo</dt>
+            <dd id="d-vehiculo"></dd>
+            <dt>Tarifa</dt>
+            <dd id="d-tarifa"></dd>
+            <dt>Sillas para niños</dt>
+            <dd id="d-sillas"></dd>
+            <dt>Bebidas</dt>
+            <dd id="d-bebidas"></dd>
+            <dt>Tipo de viaje</dt>
+            <dd id="d-tipo-viaje"></dd>
+            <dt>Duración</dt>
+            <dd id="d-duracion"></dd>
+            <dt>Landing</dt>
+            <dd id="d-landing"></dd>
+            <dt>Fuente</dt>
+            <dd id="d-fuente"></dd>
+            <dt>Registrada</dt>
+            <dd id="d-registrada"></dd>
+            <dt>Confirmada por</dt>
+            <dd id="d-confirmada"></dd>
           </dl>
         </section>
 
         <section>
           <h2>Pago</h2>
           <dl>
-            <dt>Monto</dt><dd id="d-monto"></dd>
-            <dt>Método</dt><dd id="d-metodo-pago"></dd>
-            <dt>Estado del pago</dt><dd id="d-estado-pago"></dd>
-            <dt>Cupón</dt><dd id="d-cupon"></dd>
+            <dt>Monto</dt>
+            <dd id="d-monto"></dd>
+            <dt>Método</dt>
+            <dd id="d-metodo-pago"></dd>
+            <dt>Estado del pago</dt>
+            <dd id="d-estado-pago"></dd>
+            <dt>Cupón</dt>
+            <dd id="d-cupon"></dd>
+            <dt>Reembolso</dt>
+            <dd id="d-reembolso">—</dd>
+            <dt>Referencia</dt>
+            <dd id="d-referencia">—</dd>
           </dl>
         </section>
       </div>
+      <section id="s-desglose" class="desglose" hidden>
+        <h2>Desglose del cobro</h2>
+        <div id="desglose-lineas"></div>
+        <p id="desglose-nota" class="muted nota" hidden></p>
+      </section>
+      <section id="s-pagos" class="pagos" hidden>
+        <h2>Pagos</h2>
+        <div id="pg-resumen"></div>
+        <p id="pg-aviso" class="pg-aviso" hidden></p>
+        <div id="pg-lista"></div>
+        <form
+          id="pg-form"
+          class="pg-form"
+          data-permiso="pagos.registrar"
+          hidden
+        >
+          <h3>Registrar cobro</h3>
+          <div class="pg-campos">
+            <label>
+              Método
+              <select id="pg-metodo">
+                <option value="efectivo">Efectivo</option>
+                <option value="terminal">Terminal</option>
+                <option value="transferencia">Transferencia</option>
+              </select>
+            </label>
+            <label>
+              Monto recibido
+              <input id="pg-recibido" type="number" min="0" step="0.01" />
+            </label>
+            <label>
+              Moneda recibida
+              <select id="pg-moneda-rec">
+                <option value="USD">USD</option>
+                <option value="MXN">MXN</option>
+                <option value="CAD">CAD</option>
+              </select>
+            </label>
+            <label id="pg-equiv-caja" hidden>
+              Equivale a (<span id="pg-moneda-res"></span>)
+              <input id="pg-equiv" type="number" min="0" step="0.01" />
+            </label>
+            <label id="pg-prov-caja" hidden>
+              Terminal de
+              <select id="pg-prov">
+                <option value="stripe">Stripe</option>
+                <option value="otro">Otro proveedor</option>
+              </select>
+            </label>
+            <label>
+              Folio / autorización
+              <input id="pg-ref" type="text" maxlength="60" />
+            </label>
+            <label>
+              Nota
+              <input id="pg-nota" type="text" maxlength="200" />
+            </label>
+          </div>
+          <div class="pg-botones">
+            <button type="submit">Registrar cobro</button>
+            <button type="button" id="pg-saldo" class="boton-sec">
+              Cobrar el saldo
+            </button>
+          </div>
+          <p id="pg-error" class="cons-error" role="alert" hidden></p>
+        </form>
+        <div data-permiso="pagos.registrar">
+          <div id="pg-enlace-caja" class="pg-enlace" hidden>
+            <h3>Enlace de pago (Stripe)</h3>
+            <div class="pg-campos">
+              <label>
+                Monto a cobrar
+                <input id="pg-enlace-monto" type="number" min="0" step="0.01" />
+              </label>
+              <label>
+                Nota (opcional)
+                <input id="pg-enlace-nota" type="text" maxlength="200" />
+              </label>
+            </div>
+            <div class="pg-botones">
+              <button type="button" id="pg-enlace-gen">
+                Generar enlace
+              </button>
+              <button type="button" id="pg-enlace-saldo" class="boton-sec">
+                Poner el saldo
+              </button>
+            </div>
+            <p id="pg-enlace-error" class="cons-error" role="alert" hidden></p>
+          </div>
+        </div>
+      </section>
+      <section id="s-hermanos" class="consumibles" hidden>
+        <h2>Traslados de esta reserva</h2>
+        <div id="hermanos"></div>
+      </section>
+      <section id="s-operacion" class="operacion" hidden>
+        <h2>Operación</h2>
+        <div id="op-tramos"></div>
+        <p id="op-error" class="cons-error" role="alert" hidden></p>
+      </section>
+      <section class="consumibles">
+        <h2>Consumibles</h2>
+        <div id="cons-lista"></div>
+        <p id="cons-vacio" class="muted" hidden>
+          Esta reserva no tiene consumibles.
+        </p>
+        <form
+          id="cons-form"
+          class="cons-form"
+          data-permiso="reservas.editar"
+          hidden
+        >
+          <select id="cons-producto" aria-label="Producto"></select>
+          <input
+            id="cons-cantidad"
+            type="number"
+            min="1"
+            step="1"
+            value="1"
+            aria-label="Cantidad"
+          />
+          <button type="submit">Agregar</button>
+        </form>
+        <p id="cons-error" class="cons-error" role="alert" hidden></p>
+        <p class="muted nota">
+          Agregar o quitar un consumible ajusta el monto de la reserva. Si el
+          cliente ya pagó en línea, la diferencia se cobra o se devuelve aparte.
+        </p>
+      </section>
+      <section id="acciones" class="acciones" hidden>
+        <h2>Acciones</h2>
+        <div id="acciones-botones" class="acciones__botones"></div>
+      </section>
 
-      <form id="form-editar" class="editar">
-        <h2>Actualizar</h2>
+      <form id="form-editar" class="editar" data-permiso="reservas.editar">
+        <h2>Notas</h2>
 
-        <label for="e-estado">Estado</label>
-        <select id="e-estado" name="estado">
-          <option value="cotizacion_pendiente">Cotización pendiente</option>
-          <option value="cotizacion_respondida">Cotización respondida</option>
-          <option value="confirmada">Confirmada</option>
-          <option value="completada">Completada</option>
-          <option value="cancelada">Cancelada</option>
-        </select>
+        <div id="nota-cliente-caja" class="nota-cliente" hidden>
+          <span>Lo que pidió el cliente (sale en su voucher)</span>
+          <p id="nota-cliente"></p>
+        </div>
 
-        <label for="e-notas">Notas</label>
+        <label for="e-notas">Notas internas (solo el equipo)</label>
         <textarea id="e-notas" name="notas" rows="4"></textarea>
+
+        <label for="e-notas-chofer">
+          Para el chofer (saldrá en la hoja de servicios)
+        </label>
+        <textarea id="e-notas-chofer" name="notas_chofer" rows="3"></textarea>
+
+        <div id="e-estado-caja" hidden>
+          <label for="e-estado">Corregir estado (solo administrador)</label>
+          <select id="e-estado" name="estado">
+            <option value="cotizacion_pendiente">Cotización pendiente</option>
+            <option value="cotizacion_respondida">Cotización respondida</option>
+            <option value="nueva">Nueva</option>
+            <option value="confirmada">Confirmada</option>
+            <option value="completada">Completada</option>
+            <option value="cancelada">Cancelada</option>
+          </select>
+        </div>
 
         <div class="editar__acciones">
           <button type="submit">Guardar</button>
           <span id="editar-msg" class="muted"></span>
         </div>
       </form>
+
+      <dialog id="dlg-accion" class="dlg">
+        <form id="dlg-form">
+          <h2 id="dlg-titulo"></h2>
+          <p id="dlg-texto" class="muted"></p>
+          <div id="dlg-campos"></div>
+          <p id="dlg-error" class="cons-error" role="alert" hidden></p>
+          <div class="dlg__botones">
+            <button type="button" id="dlg-volver" class="boton-sec">
+              Volver
+            </button>
+            <button type="submit" id="dlg-ok">
+              Continuar
+            </button>
+          </div>
+        </form>
+      </dialog>
 
       <section class="historial">
         <h2>Historial</h2>
@@ -122,17 +332,22 @@ const { id } = Astro.params;
   dl {
     margin: 0;
     display: grid;
-    grid-template-columns: auto 1fr;
-    gap: 6px 12px;
+    grid-template-columns: 150px 1fr;
     font-size: 0.9rem;
   }
-
+  dt,
+  dd {
+    padding: 9px 0;
+    border-bottom: 1px solid var(--border);
+  }
   dt {
     color: var(--text-muted);
+    padding-right: 12px;
   }
-
   dd {
     margin: 0;
+    font-weight: 500;
+    overflow-wrap: anywhere;
   }
 
   .editar {
@@ -205,7 +420,9 @@ const { id } = Astro.params;
     border-color: var(--accent);
     color: var(--accent);
   }
-
+  .encabezado .boton-sec + .boton-sec {
+    margin-left: 0;
+  }
   .historial {
     max-width: 720px;
     margin-top: 40px;
@@ -243,6 +460,560 @@ const { id } = Astro.params;
       grid-template-columns: 1fr;
     }
   }
+  .consumibles {
+    max-width: 720px;
+    border-top: 1px solid var(--border);
+    padding-top: 24px;
+    margin-bottom: 32px;
+  }
+
+  .consumibles h2 {
+    font-size: 0.95rem;
+    font-weight: 600;
+    margin: 0 0 12px;
+  }
+
+  .consumibles :global(.cons-fila) {
+    display: grid;
+    grid-template-columns: minmax(160px, 1.5fr) 1fr 110px auto;
+    gap: 12px;
+    align-items: center;
+    padding: 8px 0;
+    border-bottom: 1px solid var(--border);
+    font-size: 0.9rem;
+  }
+
+  .consumibles :global(.cons-monto) {
+    text-align: right;
+  }
+
+  .consumibles :global(.cons-quitar) {
+    background: transparent;
+    border: 1px solid var(--border);
+    color: var(--text-muted);
+    border-radius: var(--radius);
+    padding: 4px 10px;
+    font-size: 0.8rem;
+    cursor: pointer;
+  }
+
+  .consumibles :global(.cons-quitar:hover) {
+    border-color: var(--error);
+    color: var(--error);
+  }
+
+  .cons-form {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    margin-top: 14px;
+  }
+
+  .cons-form select,
+  .cons-form input {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    color: var(--text);
+    border-radius: var(--radius);
+    padding: 8px 10px;
+    font-family: var(--font-body);
+    font-size: 0.9rem;
+  }
+
+  .cons-form select {
+    min-width: 240px;
+  }
+
+  .cons-form input {
+    width: 80px;
+  }
+
+  .cons-form button {
+    background: var(--accent);
+    color: var(--on-accent);
+    border: none;
+    border-radius: var(--radius);
+    padding: 8px 18px;
+    font-weight: 600;
+    font-size: 0.9rem;
+    cursor: pointer;
+  }
+
+  .cons-error {
+    color: var(--error);
+    font-size: 0.9rem;
+  }
+
+  .nota {
+    margin-top: 12px;
+    font-size: 0.8rem;
+  }
+  .acciones {
+    max-width: 720px;
+    border-top: 1px solid var(--border);
+    padding-top: 24px;
+    margin-bottom: 32px;
+  }
+  .acciones h2 {
+    font-size: 0.95rem;
+    font-weight: 600;
+    margin: 0 0 12px;
+  }
+  .acciones__botones {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 10px;
+  }
+  .acciones :global(.accion) {
+    background: var(--accent);
+    color: var(--on-accent);
+    border: none;
+    border-radius: var(--radius);
+    padding: 9px 18px;
+    font-weight: 600;
+    font-size: 0.9rem;
+    cursor: pointer;
+  }
+  .acciones :global(.accion--peligro) {
+    background: transparent;
+    color: var(--error);
+    border: 1px solid var(--error);
+  }
+  .dlg {
+    background: var(--surface);
+    color: var(--text);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: 24px;
+    width: min(440px, calc(100vw - 32px));
+  }
+  .dlg::backdrop {
+    background: rgba(0, 0, 0, 0.55);
+  }
+  .dlg h2 {
+    font-size: 1.1rem;
+    margin: 0 0 8px;
+  }
+  .dlg :global(.dlg__campo) {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    margin-top: 14px;
+    font-size: 0.85rem;
+    color: var(--text-muted);
+  }
+  .dlg :global(.dlg__campo input),
+  .dlg :global(.dlg__campo select) {
+    background: var(--bg, var(--surface));
+    border: 1px solid var(--border);
+    color: var(--text);
+    border-radius: var(--radius);
+    padding: 8px 10px;
+    font-family: var(--font-body);
+    font-size: 0.9rem;
+  }
+  .dlg__botones {
+    display: flex;
+    justify-content: flex-end;
+    gap: 10px;
+    margin-top: 20px;
+  }
+  .dlg__botones .boton-sec {
+    margin-left: 0;
+    cursor: pointer;
+  }
+  .dlg__botones button[type="submit"] {
+    background: var(--accent);
+    color: var(--on-accent);
+    border: none;
+    border-radius: var(--radius);
+    padding: 8px 18px;
+    font-weight: 600;
+    cursor: pointer;
+  }
+  .dlg__botones button[type="submit"]:disabled {
+    opacity: 0.6;
+  }
+  .desglose {
+    max-width: 720px;
+    border-top: 1px solid var(--border);
+    padding-top: 24px;
+    margin-bottom: 32px;
+  }
+  .desglose h2 {
+    font-size: 0.95rem;
+    font-weight: 600;
+    margin: 0 0 12px;
+  }
+  .desglose :global(.des-fila) {
+    display: flex;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 8px 0;
+    border-bottom: 1px solid var(--border);
+    font-size: 0.9rem;
+  }
+  .desglose :global(.des-fila--total) {
+    font-weight: 600;
+    border-bottom: none;
+  }
+  .desglose :global(.des-fila--menos) {
+    color: var(--accent);
+  }
+  dd :global(code) {
+    font-size: 0.8rem;
+  }
+  dd :global(.mini) {
+    margin-left: 8px;
+    font-size: 0.8rem;
+    color: var(--text-muted);
+    background: none;
+    border: none;
+    padding: 0;
+    cursor: pointer;
+    text-decoration: underline;
+  }
+  .nota-cliente {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: 10px 12px;
+    margin-bottom: 6px;
+    font-size: 0.9rem;
+  }
+  .nota-cliente span {
+    color: var(--text-muted);
+    font-size: 0.8rem;
+  }
+  .nota-cliente p {
+    margin: 4px 0 0;
+    white-space: pre-wrap;
+  }
+  .badge--alerta {
+    color: var(--error);
+    border-color: var(--error);
+  }
+  .operacion {
+    max-width: 720px;
+    border-top: 1px solid var(--border);
+    padding-top: 24px;
+    margin-bottom: 32px;
+  }
+  .operacion h2 {
+    font-size: 0.95rem;
+    font-weight: 600;
+    margin: 0 0 12px;
+  }
+
+  .operacion :global(.op-leg) {
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: 12px 14px;
+    margin-bottom: 14px;
+  }
+  .operacion :global(.op-leg > h3) {
+    font-size: 0.92rem;
+    font-weight: 600;
+    margin: 0 0 10px;
+  }
+  .operacion :global(.op-vehiculos) {
+    display: flex;
+    gap: 10px;
+    align-items: center;
+    font-size: 0.85rem;
+    color: var(--text-muted);
+    margin-bottom: 12px;
+  }
+  .operacion :global(.op-vehiculos input) {
+    width: 70px;
+    margin-left: 6px;
+    background: var(--surface);
+    border: 1px solid var(--border);
+    color: var(--text);
+    border-radius: var(--radius);
+    padding: 6px 8px;
+  }
+  .operacion :global(.op-vehiculos button) {
+    background: transparent;
+    border: 1px solid var(--border);
+    color: var(--text);
+    border-radius: var(--radius);
+    padding: 5px 12px;
+    font-size: 0.82rem;
+    cursor: pointer;
+  }
+  .operacion :global(.op-tramo) {
+    margin-bottom: 18px;
+  }
+  .operacion :global(.op-tramo h3) {
+    font-size: 0.9rem;
+    font-weight: 600;
+    margin: 0 0 8px;
+    display: flex;
+    gap: 12px;
+    align-items: baseline;
+  }
+  .operacion :global(.op-estado) {
+    font-size: 0.78rem;
+    font-weight: 400;
+    color: var(--text-muted);
+  }
+  .operacion :global(.op-estado--falta) {
+    color: var(--error);
+    font-weight: 600;
+  }
+  .operacion :global(.op-fila) {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    align-items: center;
+    padding: 6px 0;
+    font-size: 0.9rem;
+  }
+  .operacion :global(.op-fila select) {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    color: var(--text);
+    border-radius: var(--radius);
+    padding: 7px 9px;
+    font-size: 0.88rem;
+    flex: 1 1 170px;
+    min-width: 0;
+  }
+  .operacion :global(.op-fila button) {
+    background: transparent;
+    border: 1px solid var(--border);
+    color: var(--text);
+    border-radius: var(--radius);
+    padding: 6px 12px;
+    font-size: 0.82rem;
+    cursor: pointer;
+  }
+  .operacion :global(.op-fila button:hover) {
+    border-color: var(--accent);
+    color: var(--accent);
+  }
+  .operacion :global(.op-item) {
+    border-bottom: 1px solid var(--border);
+    padding: 4px 0;
+  }
+  .operacion :global(.op-servicio) {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    align-items: center;
+    padding: 2px 0 8px;
+    font-size: 0.85rem;
+  }
+  .operacion :global(.op-servicio button) {
+    background: transparent;
+    border: 1px solid var(--border);
+    color: var(--text);
+    border-radius: var(--radius);
+    padding: 5px 12px;
+    font-size: 0.82rem;
+    cursor: pointer;
+  }
+  .operacion :global(.op-servicio button:hover) {
+    border-color: var(--accent);
+    color: var(--accent);
+  }
+  .operacion :global(.op-svc) {
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: 2px 8px;
+    font-size: 0.78rem;
+    color: var(--text-muted);
+  }
+  .operacion :global(.op-svc--en_camino),
+  .operacion :global(.op-svc--en_sitio),
+  .operacion :global(.op-svc--a_bordo),
+  .operacion :global(.op-svc--completado) {
+    color: var(--accent);
+    border-color: var(--accent);
+  }
+  .operacion :global(.op-svc--no_show) {
+    color: var(--error);
+    border-color: var(--error);
+  }
+  .pagos {
+    max-width: 720px;
+    border-top: 1px solid var(--border);
+    padding-top: 24px;
+    margin-bottom: 32px;
+  }
+  .pagos h2 {
+    font-size: 0.95rem;
+    font-weight: 600;
+    margin: 0 0 12px;
+  }
+  .pagos h3 {
+    font-size: 0.9rem;
+    margin: 18px 0 8px;
+  }
+  .pagos :global(.pg-linea) {
+    display: flex;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 6px 0;
+    font-size: 0.9rem;
+  }
+  .pagos :global(.pg-linea--debe) {
+    color: var(--error);
+    font-weight: 600;
+  }
+  .pg-aviso {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: 10px 12px;
+    font-size: 0.88rem;
+  }
+  .pagos :global(.pg-fila) {
+    display: grid;
+    grid-template-columns: 150px 1fr auto auto;
+    gap: 12px;
+    align-items: center;
+    padding: 8px 0;
+    border-bottom: 1px solid var(--border);
+    font-size: 0.88rem;
+  }
+  .pagos :global(.pg-fila--anulado) {
+    opacity: 0.5;
+    text-decoration: line-through;
+  }
+  .pagos :global(.pg-fila button) {
+    background: transparent;
+    border: 1px solid var(--border);
+    color: var(--text-muted);
+    border-radius: var(--radius);
+    padding: 4px 10px;
+    font-size: 0.8rem;
+    cursor: pointer;
+  }
+  .pagos :global(.pg-fila button:hover) {
+    border-color: var(--error);
+    color: var(--error);
+  }
+  .pg-campos {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
+    gap: 10px;
+  }
+  .pg-campos label {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    font-size: 0.82rem;
+    color: var(--text-muted);
+  }
+  .pg-campos label[hidden] {
+    display: none;
+  }
+  .pg-campos input,
+  .pg-campos select {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    color: var(--text);
+    border-radius: var(--radius);
+    padding: 8px 10px;
+    font-family: var(--font-body);
+    font-size: 0.9rem;
+  }
+  .pg-botones {
+    display: flex;
+    gap: 10px;
+    margin-top: 12px;
+  }
+  .pg-botones .boton-sec {
+    margin-left: 0;
+    cursor: pointer;
+  }
+  .pg-botones button[type="submit"] {
+    background: var(--accent);
+    color: var(--on-accent);
+    border: none;
+    border-radius: var(--radius);
+    padding: 8px 18px;
+    font-weight: 600;
+    cursor: pointer;
+  }
+  .pg-enlace {
+    margin-top: 18px;
+  }
+  .pg-botones #pg-enlace-gen {
+    background: var(--accent);
+    color: var(--on-accent);
+    border: none;
+    border-radius: var(--radius);
+    padding: 8px 18px;
+    font-weight: 600;
+    cursor: pointer;
+  }
+  .pagos :global(.pg-acc) {
+    display: flex;
+    gap: 6px;
+    flex-wrap: wrap;
+  }
+  .consumibles :global(.tr-card) {
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: 12px 14px;
+    margin-bottom: 10px;
+    font-size: 0.9rem;
+  }
+  .consumibles :global(.tr-card--actual) {
+    border-color: var(--accent);
+  }
+  .consumibles :global(.tr-card--cancelada) {
+    opacity: 0.6;
+  }
+  .consumibles :global(.tr-cab) {
+    display: flex;
+    justify-content: space-between;
+    gap: 12px;
+    flex-wrap: wrap;
+  }
+  .consumibles :global(.tr-ruta) {
+    color: var(--text-muted);
+    margin: 4px 0 8px;
+  }
+  .consumibles :global(.tr-botones) {
+    display: flex;
+    gap: 8px;
+    flex-wrap: wrap;
+  }
+  .consumibles :global(.tr-botones button),
+  .consumibles :global(.tr-botones a) {
+    background: transparent;
+    border: 1px solid var(--border);
+    color: var(--text);
+    border-radius: var(--radius);
+    padding: 5px 12px;
+    font-size: 0.82rem;
+    cursor: pointer;
+    text-decoration: none;
+  }
+  .consumibles :global(.tr-botones .tr-peligro) {
+    color: var(--error);
+    border-color: var(--error);
+  }
+  .consumibles :global(.tr-total) {
+    display: flex;
+    justify-content: space-between;
+    font-weight: 600;
+    padding: 10px 2px;
+  }
+  .consumibles :global(.accion) {
+    background: transparent;
+    color: var(--error);
+    border: 1px solid var(--error);
+    border-radius: var(--radius);
+    padding: 9px 18px;
+    font-weight: 600;
+    cursor: pointer;
+    margin-top: 8px;
+  }
 </style>
 
 <script>
@@ -254,8 +1025,12 @@ const { id } = Astro.params;
     ESTADO_PAGO_LABELS,
     FUENTE_LABELS,
     CAMPO_LABELS,
+    ORIGEN_ITEM_LABELS,
     formatearMonto,
+    formatearHora,
   } from "../../lib/labels";
+  import { confirmarGuardado } from "../../lib/aviso";
+  import { TARIFAS, textoBebidas, textoSillas } from "../../lib/traslado";
 
   const root = document.querySelector<HTMLDivElement>("#detalle-root")!;
   const id = root.dataset.id;
@@ -264,6 +1039,12 @@ const { id } = Astro.params;
   const detalle = document.querySelector<HTMLDivElement>("#detalle")!;
 
   const el = (sel: string) => document.querySelector<HTMLElement>(sel)!;
+  const cuandoCancun = (s: string) =>
+    new Date(s.replace(" ", "T") + "Z").toLocaleString("es-MX", {
+      timeZone: "America/Cancun",
+      dateStyle: "medium",
+      timeStyle: "short",
+    });
 
   async function cargar() {
     const res = await fetch(`${API_URL}/reservas/${id}`, {
@@ -279,7 +1060,7 @@ const { id } = Astro.params;
       return;
     }
 
-    const { reserva: r } = await res.json();
+    const { reserva: r, hermanos } = await res.json();
 
     el("#d-codigo").textContent = r.codigo;
     el("#d-estado-badge").textContent = ESTADO_LABELS[r.estado] ?? r.estado;
@@ -293,15 +1074,19 @@ const { id } = Astro.params;
 
     el("#d-origen").textContent = r.origen;
     el("#d-destino").textContent = r.destino;
-    el("#d-fecha").textContent = `${r.fecha_servicio} · ${r.hora_servicio}`;
+    el("#d-fecha").textContent =
+      `${r.fecha_servicio} · ${formatearHora(r.hora_servicio)}`;
     el("#d-regreso").textContent = r.fecha_regreso
-      ? `${r.fecha_regreso} · ${r.hora_regreso ?? ""}`
+      ? `${r.fecha_regreso} · ${formatearHora(r.hora_regreso)}`
       : "—";
     el("#d-vuelo").textContent =
       [r.vuelo, r.vuelo_regreso].filter(Boolean).join(" / ") || "—";
     el("#d-pasajeros").textContent = String(r.pasajeros);
     el("#d-vehiculo").textContent =
       VEHICULO_LABELS[r.vehiculo_id] ?? r.vehiculo_id;
+    el("#d-tarifa").textContent = TARIFAS[r.tarifa] ?? "—";
+    el("#d-sillas").textContent = textoSillas(r) || "—";
+    el("#d-bebidas").textContent = textoBebidas(r) || "—";
     el("#d-tipo-viaje").textContent =
       TIPO_VIAJE_LABELS[r.tipo_viaje] ?? r.tipo_viaje;
     el("#d-duracion").textContent = r.duracion_min
@@ -309,12 +1094,29 @@ const { id } = Astro.params;
       : "—";
     el("#d-landing").textContent =
       r.ancla_origen_id !== null && r.ancla_destino_id !== null
-        ? `${r.ancla_origen_nombre ?? "#" + r.ancla_origen_id} → ${r.ancla_destino_nombre ?? "#" + r.ancla_destino_id}`
+        ? `${r.ancla_origen_nombre ?? "#" + r.ancla_origen_id} → ${r.ancla_destino_nombre ?? "#" + r.ancla_destino_id}${r.landing_modificada === 1 ? " (el cliente cambió la ruta)" : ""}`
         : "—";
     el("#d-fuente").textContent = FUENTE_LABELS[r.fuente] ?? r.fuente;
+    el("#d-registrada").textContent = r.created_at
+      ? cuandoCancun(r.created_at)
+      : "—";
+    el("#d-confirmada").textContent = r.confirmada_at
+      ? `${r.confirmada_por_nombre ?? "Sin registro (importada)"} · ${cuandoCancun(r.confirmada_at)}`
+      : "—";
+    // Una reserva ya confirmada no puede volver a "Nueva".
+    (
+      document.querySelector(
+        '#e-estado option[value="nueva"]',
+      ) as HTMLOptionElement
+    ).disabled = !!r.confirmada_at;
     (el("#d-editar") as HTMLAnchorElement).href = `/reservas/${id}/editar`;
+    (document.querySelector("#d-voucher") as HTMLButtonElement).hidden = !(
+      r.es_venta === 1 &&
+      ["nueva", "confirmada", "completada"].includes(r.estado)
+    );
 
     el("#d-monto").textContent = formatearMonto(r.monto, r.moneda);
+    monedaReserva = r.moneda;
     el("#d-metodo-pago").textContent = r.metodo_pago ?? "—";
     el("#d-estado-pago").textContent =
       ESTADO_PAGO_LABELS[r.estado_pago] ?? r.estado_pago;
@@ -323,12 +1125,905 @@ const { id } = Astro.params;
     (document.querySelector("#e-estado") as HTMLSelectElement).value = r.estado;
     (document.querySelector("#e-notas") as HTMLTextAreaElement).value =
       r.notas ?? "";
-
+    (document.querySelector("#e-notas-chofer") as HTMLTextAreaElement).value =
+      r.notas_chofer ?? "";
+    el("#nota-cliente").textContent = r.notas_cliente ?? "";
+    el("#nota-cliente-caja").hidden = !r.notas_cliente;
+    reservaActual = r;
+    hermanosActual = Array.isArray(hermanos) ? hermanos : [];
+    pintarAcciones();
+    el("#e-estado-caja").hidden = usuario?.rol !== "admin";
+    pintarTraslados(r, hermanosActual);
     msg.hidden = true;
     detalle.hidden = false;
     cargarHistorial();
+    cargarConsumibles();
+    cargarProductos();
+    cargarPago();
+    cargarPagos();
+    cargarOperacion();
+  }
+  const CANCELABLES = [
+    "cotizacion_pendiente",
+    "cotizacion_respondida",
+    "nueva",
+    "confirmada",
+  ];
+  function pintarTraslados(r: any, hermanos: any[]) {
+    const sec = el("#s-hermanos");
+    const lista = el("#hermanos");
+    lista.replaceChildren();
+    if (hermanos.length <= 1) {
+      sec.hidden = true;
+      return;
+    }
+    const corto = (s: string) =>
+      String(s ?? "")
+        .split(",")[0]
+        .trim()
+        .slice(0, 40);
+    const span = (txt: string, cls = "") => {
+      const s = document.createElement("span");
+      s.textContent = txt;
+      if (cls) s.className = cls;
+      return s;
+    };
+    let totalVivos = 0;
+    for (const h of hermanos) {
+      if (h.estado !== "cancelada") totalVivos += Number(h.monto || 0);
+      const card = document.createElement("div");
+      card.className =
+        "tr-card" +
+        (h.estado === "cancelada" ? " tr-card--cancelada" : "") +
+        (h.id === r.id ? " tr-card--actual" : "");
+      const cab = document.createElement("div");
+      cab.className = "tr-cab";
+      const t = document.createElement("strong");
+      t.textContent = `${h.tramo_indice}/${hermanos.length} · ${h.codigo}${h.id === r.id ? " (esta)" : ""}`;
+      cab.append(
+        t,
+        span(ESTADO_LABELS[h.estado] ?? h.estado),
+        span(formatearMonto(h.monto, h.moneda)),
+      );
+      const extra: string[] = [];
+      if (Number(h.monto_reembolsado) > 0)
+        extra.push(
+          `Reembolsado ${formatearMonto(h.monto_reembolsado, h.moneda)}`,
+        );
+      if (Number(h.monto_retenido) > 0)
+        extra.push(`Retenido ${formatearMonto(h.monto_retenido, h.moneda)}`);
+      const ruta = span(
+        `${h.fecha_servicio} ${formatearHora(h.hora_servicio)} · ${corto(h.origen)} → ${corto(h.destino)}${extra.length ? " · " + extra.join(" · ") : ""}`,
+        "tr-ruta",
+      );
+      ruta.style.display = "block";
+      const botones = document.createElement("div");
+      botones.className = "tr-botones";
+      if (h.id !== r.id) {
+        const a = document.createElement("a");
+        a.href = `/reservas/${h.id}`;
+        a.textContent = "Abrir";
+        botones.append(a);
+      }
+      if (CANCELABLES.includes(h.estado) && puede("reservas.cancelar")) {
+        const b = document.createElement("button");
+        b.type = "button";
+        b.className = "tr-peligro";
+        b.textContent = "Cancelar este traslado";
+        b.addEventListener("click", () =>
+          abrirAccion({ ...CANCELAR, texto: "Cancelar traslado" }, h),
+        );
+        botones.append(b);
+      }
+      if (h.estado === "cancelada" && puede("reservas.editar")) {
+        const b = document.createElement("button");
+        b.type = "button";
+        b.textContent = "Reactivar";
+        b.addEventListener("click", () =>
+          abrirAccion(ACCIONES_POR_ESTADO.cancelada[0], h),
+        );
+        botones.append(b);
+      }
+      card.append(cab, ruta, botones);
+      lista.append(card);
+    }
+    const total = document.createElement("div");
+    total.className = "tr-total";
+    total.append(
+      span("Total de la reserva (traslados activos)"),
+      span(formatearMonto(totalVivos, r.moneda)),
+    );
+    lista.append(total);
+    const cancelable = hermanos.find((h) => CANCELABLES.includes(h.estado));
+    if (cancelable && puede("reservas.cancelar")) {
+      const b = document.createElement("button");
+      b.type = "button";
+      b.className = "accion accion--peligro";
+      b.textContent = "Cancelar toda la reserva";
+      b.addEventListener("click", () =>
+        abrirAccion(
+          { ...CANCELAR, texto: "Cancelar toda la reserva" },
+          cancelable,
+          true,
+        ),
+      );
+      lista.append(b);
+    }
+    sec.hidden = false;
+  }
+  // ── Desglose del cobro ──
+  type LineaPago = { tipo: string; etiqueta: string; monto: number };
+
+  async function abrirEnStripe() {
+    const ventana = window.open("about:blank", "_blank"); // se abre ya para que el navegador no la bloquee
+    const res = await fetch(`${API_URL}/reservas/${id}/stripe-enlace`, {
+      credentials: "include",
+    }).catch(() => null);
+    const data = res ? await res.json().catch(() => ({})) : {};
+    if (!res || !res.ok || !data.url) {
+      ventana?.close();
+      alert(data.error ?? "No se pudo abrir Stripe.");
+      return;
+    }
+    if (ventana) ventana.location.href = data.url;
+    else window.location.href = data.url;
   }
 
+  async function cargarPago() {
+    const res = await fetch(`${API_URL}/reservas/${id}/pago`, {
+      credentials: "include",
+    });
+    if (!res.ok) return;
+    const { pago } = await res.json();
+
+    // Reembolso
+    el("#d-reembolso").textContent =
+      pago.reembolsado != null
+        ? `${formatearMonto(pago.reembolsado, pago.moneda)} (${pago.reembolsado < pago.total ? "parcial" : "total"})`
+        : "—";
+
+    // Referencia del cobro (ID de Stripe)
+    const ref = el("#d-referencia");
+    ref.replaceChildren();
+    if (!pago.referencia) {
+      ref.textContent = "—";
+    } else {
+      const code = document.createElement("code");
+      const r: string = pago.referencia;
+      code.textContent = r.length > 24 ? `${r.slice(0, 12)}…${r.slice(-6)}` : r;
+      code.title = r;
+      ref.append(code);
+      const copiar = document.createElement("button");
+      copiar.type = "button";
+      copiar.className = "mini";
+      copiar.textContent = "Copiar";
+      copiar.addEventListener("click", async () => {
+        await navigator.clipboard?.writeText(r).catch(() => {});
+        copiar.textContent = "Copiado";
+        setTimeout(() => (copiar.textContent = "Copiar"), 1500);
+      });
+      ref.append(copiar);
+      if (pago.metodo_pago === "stripe") {
+        const abrir = document.createElement("button");
+        abrir.type = "button";
+        abrir.className = "mini";
+        abrir.textContent = "Abrir Stripe";
+        abrir.addEventListener("click", abrirEnStripe);
+        ref.append(abrir);
+      }
+    }
+
+    // Desglose
+    const caja = el("#desglose-lineas");
+    caja.replaceChildren();
+    const fila = (txt: string, monto: string, extra = "") => {
+      const d = document.createElement("div");
+      d.className = `des-fila ${extra}`.trim();
+      const a = document.createElement("span");
+      a.textContent = txt;
+      const b = document.createElement("span");
+      b.textContent = monto;
+      d.append(a, b);
+      caja.append(d);
+    };
+    for (const l of pago.lineas as LineaPago[]) {
+      if (l.tipo === "descuento")
+        fila(
+          l.etiqueta,
+          `−${formatearMonto(Math.abs(l.monto), pago.moneda)}`,
+          "des-fila--menos",
+        );
+      else if (l.tipo === "item" && l.monto === 0) fila(l.etiqueta, "Incluido");
+      else fila(l.etiqueta, formatearMonto(l.monto, pago.moneda));
+    }
+    fila(
+      "Total de este traslado",
+      formatearMonto(pago.total, pago.moneda),
+      "des-fila--total",
+    );
+    if (pago.total_grupo && pago.tramos_total > 1)
+      fila(
+        `Total de la reserva completa (${pago.tramos_total} traslados)`,
+        formatearMonto(pago.total_grupo, pago.moneda),
+        "des-fila--total",
+      );
+
+    const nota = el("#desglose-nota");
+    nota.hidden = !pago.ajustado;
+    if (pago.ajustado)
+      nota.textContent =
+        "El monto se editó manualmente: el cupón, las paradas y las sillas ya no se pueden desglosar con exactitud.";
+    el("#s-desglose").hidden = false;
+  }
+  // ── Pagos ──
+  type Pago = {
+    id: number;
+    reserva_id: number;
+    codigo: string;
+    tipo: string;
+    metodo: string;
+    proveedor: string | null;
+    origen: string;
+    estado: string;
+    monto: number;
+    moneda: string;
+    monto_recibido: number | null;
+    moneda_recibida: string | null;
+    referencia: string | null;
+    created_at: string;
+    registrado_por: string | null;
+    enlace: string | null;
+  };
+  let pagosInfo: any = null;
+  let enlaceEnfocado = false;
+  const ETIQ_METODO_PAGO: Record<string, string> = {
+    stripe: "Stripe",
+    paypal: "PayPal",
+    efectivo: "Efectivo",
+    terminal: "Terminal",
+    transferencia: "Transferencia",
+  };
+  const ETIQ_TIPO_PAGO: Record<string, string> = {
+    total: "Pago completo",
+    anticipo: "Anticipo",
+    saldo: "Saldo",
+    extra: "Extra",
+  };
+
+  function lineaPago(txt: string, valor: string, extra = "") {
+    const d = document.createElement("div");
+    d.className = `pg-linea ${extra}`.trim();
+    const a = document.createElement("span");
+    a.textContent = txt;
+    const b = document.createElement("span");
+    b.textContent = valor;
+    d.append(a, b);
+    return d;
+  }
+
+  const mensajeEnlace = (p: Pago, url: string) => {
+    const nombre = pagosInfo.cliente?.nombre ?? "";
+    const monto = formatearMonto(p.monto, p.moneda);
+    return pagosInfo.cliente?.idioma === "en"
+      ? `Hi ${nombre}, here is your secure link to pay ${monto} for your booking ${p.codigo} with Luxury Transfers Riviera: ${url} (valid for 23 hours).`
+      : `Hola ${nombre}, este es tu enlace seguro para pagar ${monto} de tu reserva ${p.codigo} con Luxury Transfers Riviera: ${url} (vigente 23 horas).`;
+  };
+
+  function filaPago(p: Pago) {
+    const f = document.createElement("div");
+    f.className =
+      "pg-fila" +
+      (["anulado", "vencido"].includes(p.estado) ? " pg-fila--anulado" : "");
+    const a = document.createElement("span");
+    a.className = "muted";
+    a.textContent = cuandoCancun(p.created_at);
+    const b = document.createElement("span");
+    const otraMoneda =
+      p.moneda_recibida &&
+      p.monto_recibido != null &&
+      p.moneda_recibida !== p.moneda
+        ? ` · recibido ${formatearMonto(p.monto_recibido, p.moneda_recibida)}`
+        : "";
+    const estadoTxt =
+      p.estado === "pendiente"
+        ? " · Pendiente de pago"
+        : p.estado === "vencido"
+          ? " · Vencido"
+          : "";
+    b.textContent =
+      `${ETIQ_TIPO_PAGO[p.tipo] ?? p.tipo} · ${ETIQ_METODO_PAGO[p.metodo] ?? p.metodo}` +
+      `${p.origen === "enlace_crm" ? " (enlace)" : ""}${p.proveedor === "otro" ? " (otro proveedor)" : ""}` +
+      `${p.reserva_id !== Number(id) ? ` · ${p.codigo}` : ""}${otraMoneda}${estadoTxt}` +
+      `${p.registrado_por ? ` · ${p.registrado_por}` : ""}${p.estado === "confirmado" && p.referencia ? ` · ${p.referencia}` : ""}`;
+    const m = document.createElement("span");
+    m.textContent = formatearMonto(p.monto, p.moneda);
+    f.append(a, b, m);
+
+    if (p.estado === "pendiente" && p.enlace) {
+      const url = p.enlace;
+      const acc = document.createElement("span");
+      acc.className = "pg-acc";
+      const boton = (
+        txt: string,
+        fn: (x: HTMLButtonElement) => void | Promise<void>,
+      ) => {
+        const x = document.createElement("button");
+        x.type = "button";
+        x.textContent = txt;
+        x.addEventListener("click", () => fn(x));
+        acc.append(x);
+      };
+      boton("Copiar", async (x) => {
+        try {
+          await navigator.clipboard.writeText(url);
+          x.textContent = "Copiado";
+        } catch {
+          prompt("Copia el enlace:", url);
+        }
+      });
+      boton("Correo", () => {
+        const em = pagosInfo.cliente?.email;
+        if (!em) return void alert("El cliente no tiene correo registrado.");
+        location.href = `mailto:${em}?subject=${encodeURIComponent("Enlace de pago · " + p.codigo)}&body=${encodeURIComponent(mensajeEnlace(p, url))}`;
+      });
+      boton("WhatsApp", () => {
+        const tel = String(pagosInfo.cliente?.telefono ?? "").replace(
+          /\D/g,
+          "",
+        );
+        if (!tel) return void alert("El cliente no tiene teléfono registrado.");
+        window.open(
+          `https://wa.me/${tel}?text=${encodeURIComponent(mensajeEnlace(p, url))}`,
+          "_blank",
+        );
+      });
+      boton("Cancelar", async () => {
+        if (!confirm("¿Cancelar este enlace? El cliente ya no podrá usarlo."))
+          return;
+        const { res, data } = await llamarOp(
+          "POST",
+          `/reservas/${id}/pagos/${p.id}/cancelar-enlace`,
+          {},
+        );
+        if (!res || !res.ok) {
+          alert(data.error ?? "No se pudo cancelar el enlace.");
+          return void (await cargar());
+        }
+        await cargar();
+      });
+      f.append(acc);
+    } else if (
+      p.origen === "manual" &&
+      p.estado === "confirmado" &&
+      usuario?.rol === "admin"
+    ) {
+      const x = document.createElement("button");
+      x.type = "button";
+      x.textContent = "Anular";
+      x.addEventListener("click", async () => {
+        const motivo = prompt("Motivo de la anulación:");
+        if (!motivo) return;
+        const { res, data } = await llamarOp(
+          "POST",
+          `/reservas/${id}/pagos/${p.id}/anular`,
+          { motivo },
+        );
+        if (!res || !res.ok) return alert(data.error ?? "No se pudo anular.");
+        await cargar();
+      });
+      f.append(x);
+    }
+    return f;
+  }
+
+  function equivalentePago() {
+    const mres: string = pagosInfo.resumen.moneda;
+    const mrec = (el("#pg-moneda-rec") as HTMLSelectElement).value;
+    const rec = Number((el("#pg-recibido") as HTMLInputElement).value) || 0;
+    const t = pagosInfo.tipos_cambio as Record<string, number>;
+    const eq = el("#pg-equiv") as HTMLInputElement;
+    el("#pg-equiv-caja").hidden = mrec === mres;
+    eq.value =
+      mrec === mres
+        ? ""
+        : (Math.round(((rec * t[mrec]) / t[mres]) * 100) / 100).toFixed(2);
+  }
+
+  async function cargarPagos() {
+    const sec = el("#s-pagos");
+    const r = reservaActual;
+    sec.hidden = !(
+      r.es_venta === 1 &&
+      ["nueva", "confirmada", "completada"].includes(r.estado)
+    );
+    if (sec.hidden) return;
+    const { res, data } = await llamarOp("GET", `/reservas/${id}/pagos`);
+    if (!res || !res.ok) {
+      sec.hidden = true;
+      return;
+    }
+    pagosInfo = data;
+    const s = data.resumen;
+
+    const caja = el("#pg-resumen");
+    caja.replaceChildren(
+      lineaPago("Total de la reserva", formatearMonto(s.total, s.moneda)),
+    );
+    caja.append(lineaPago("Pagado", formatearMonto(s.pagado, s.moneda)));
+    if (s.reembolsado > 0)
+      caja.append(
+        lineaPago("Reembolsado", formatearMonto(s.reembolsado, s.moneda)),
+      );
+    if (s.retenido > 0.005)
+      caja.append(
+        lineaPago(
+          "Retenido por cancelación",
+          formatearMonto(s.retenido, s.moneda),
+        ),
+      );
+    caja.append(
+      s.saldo < -0.005
+        ? lineaPago("Pagado de más", formatearMonto(-s.saldo, s.moneda))
+        : lineaPago(
+            "Saldo por cobrar",
+            formatearMonto(Math.max(s.saldo, 0), s.moneda),
+            s.saldo > 0.005 ? "pg-linea--debe" : "",
+          ),
+    );
+
+    const aviso = el("#pg-aviso");
+    aviso.hidden = !data.recomienda_anticipo;
+    if (data.recomienda_anticipo)
+      aviso.textContent =
+        `Reserva grande: a partir de ${formatearMonto(data.anticipo.umbral_usd, "USD")} se recomienda pedir un anticipo ` +
+        `(sugerido ${formatearMonto(data.anticipo.sugerido, s.moneda)}).`;
+
+    if (data.llego_en_efectivo) {
+      aviso.hidden = false;
+      aviso.textContent =
+        "Esta reserva llegó con pago en efectivo, pero su tarifa es Economy: el efectivo es solo para Premium. Cobra con enlace, terminal o transferencia, o cámbiala a Premium. " +
+        (data.recomienda_anticipo ? aviso.textContent : "");
+    }
+    // Economy no se cobra en efectivo (la API también lo rechaza).
+    const selMetodo = el("#pg-metodo") as HTMLSelectElement;
+    const opEfectivo = selMetodo.querySelector<HTMLOptionElement>(
+      '[value="efectivo"]',
+    )!;
+    opEfectivo.disabled = !!data.sin_efectivo;
+    opEfectivo.textContent = data.sin_efectivo
+      ? "Efectivo (solo Premium)"
+      : "Efectivo";
+    if (data.sin_efectivo && selMetodo.value === "efectivo") {
+      selMetodo.value = "terminal";
+      selMetodo.dispatchEvent(new Event("change"));
+    }
+
+    const lista = el("#pg-lista");
+    lista.replaceChildren(...(data.pagos as Pago[]).map(filaPago));
+
+    el("#pg-form").hidden = !(data.puede_registrar && s.saldo > 0.005);
+    const puedeEnlace = data.puede_registrar && s.saldo > 0.005;
+    el("#pg-enlace-caja").hidden = !puedeEnlace;
+    const montoEnlace = el("#pg-enlace-monto") as HTMLInputElement;
+    if (puedeEnlace && !montoEnlace.value)
+      montoEnlace.value = String(
+        data.recomienda_anticipo
+          ? data.anticipo.sugerido
+          : Math.max(s.saldo, 0),
+      );
+    if (
+      puedeEnlace &&
+      !enlaceEnfocado &&
+      new URLSearchParams(location.search).get("enlace") === "1"
+    ) {
+      enlaceEnfocado = true;
+      el("#pg-enlace-caja").scrollIntoView({
+        behavior: "smooth",
+        block: "center",
+      });
+      montoEnlace.focus();
+    }
+    el("#pg-moneda-res").textContent = s.moneda;
+    (el("#pg-moneda-rec") as HTMLSelectElement).value = s.moneda;
+    equivalentePago();
+  }
+
+  el("#pg-metodo").addEventListener("change", () => {
+    el("#pg-prov-caja").hidden =
+      (el("#pg-metodo") as HTMLSelectElement).value !== "terminal";
+  });
+  el("#pg-recibido").addEventListener("input", equivalentePago);
+  el("#pg-moneda-rec").addEventListener("change", equivalentePago);
+  el("#pg-saldo").addEventListener("click", () => {
+    const s = pagosInfo.resumen;
+    (el("#pg-moneda-rec") as HTMLSelectElement).value = s.moneda;
+    (el("#pg-recibido") as HTMLInputElement).value = String(
+      Math.max(s.saldo, 0),
+    );
+    equivalentePago();
+  });
+  el("#pg-form").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    el("#pg-error").hidden = true;
+    const s = pagosInfo.resumen;
+    const metodo = (el("#pg-metodo") as HTMLSelectElement).value;
+    const mrec = (el("#pg-moneda-rec") as HTMLSelectElement).value;
+    const cuerpo: Record<string, unknown> = {
+      metodo,
+      monto_recibido: Number((el("#pg-recibido") as HTMLInputElement).value),
+      moneda_recibida: mrec,
+      referencia: (el("#pg-ref") as HTMLInputElement).value,
+      nota: (el("#pg-nota") as HTMLInputElement).value,
+    };
+    if (mrec !== s.moneda)
+      cuerpo.monto = Number((el("#pg-equiv") as HTMLInputElement).value);
+    if (metodo === "terminal")
+      cuerpo.proveedor = (el("#pg-prov") as HTMLSelectElement).value;
+    const { res, data } = await llamarOp(
+      "POST",
+      `/reservas/${id}/pagos`,
+      cuerpo,
+    );
+    if (!res || !res.ok) {
+      const er = el("#pg-error");
+      er.textContent = data.error ?? "No se pudo registrar el cobro.";
+      er.hidden = false;
+      return;
+    }
+    (el("#pg-recibido") as HTMLInputElement).value = "";
+    (el("#pg-ref") as HTMLInputElement).value = "";
+    (el("#pg-nota") as HTMLInputElement).value = "";
+    await cargar();
+  });
+  el("#pg-enlace-saldo").addEventListener("click", () => {
+    (el("#pg-enlace-monto") as HTMLInputElement).value = String(
+      Math.max(pagosInfo.resumen.saldo, 0),
+    );
+  });
+  el("#pg-enlace-gen").addEventListener("click", async () => {
+    const er = el("#pg-enlace-error");
+    er.hidden = true;
+    const monto = Number((el("#pg-enlace-monto") as HTMLInputElement).value);
+    const nota = (el("#pg-enlace-nota") as HTMLInputElement).value;
+    const { res, data } = await llamarOp(
+      "POST",
+      `/reservas/${id}/pagos/enlace`,
+      { monto, nota },
+    );
+    if (!res || !res.ok) {
+      er.textContent = data.error ?? "No se pudo generar el enlace.";
+      er.hidden = false;
+      return;
+    }
+    (el("#pg-enlace-monto") as HTMLInputElement).value = "";
+    (el("#pg-enlace-nota") as HTMLInputElement).value = "";
+    await cargar();
+  });
+  // ── Operación: choferes y unidades ──
+  type Asig = {
+    id: number;
+    tramo: string;
+    chofer_id: number;
+    chofer: string;
+    unidad_id: number | null;
+    unidad: string | null;
+    placas: string | null;
+    estado_servicio: string;
+  };
+  type CatOp = { id: number; nombre: string; placas?: string | null };
+  let catChoferes: CatOp[] = [];
+  let catUnidades: CatOp[] = [];
+
+  async function llamarOp(metodo: string, ruta: string, cuerpo?: unknown) {
+    const res = await fetch(`${API_URL}${ruta}`, {
+      method: metodo,
+      credentials: "include",
+      headers: { "Content-Type": "application/json" },
+      body: cuerpo === undefined ? undefined : JSON.stringify(cuerpo),
+    }).catch(() => null);
+    if (res && res.status === 401) window.location.href = "/login";
+    const data = res ? await res.json().catch(() => ({})) : {};
+    return { res, data };
+  }
+
+  function errorOp(t: string) {
+    const e = el("#op-error");
+    e.textContent = t;
+    e.hidden = false;
+  }
+
+  async function enviarAsignacion(
+    metodo: string,
+    ruta: string,
+    cuerpo?: Record<string, unknown>,
+  ) {
+    el("#op-error").hidden = true;
+    let { res, data } = await llamarOp(metodo, ruta, cuerpo);
+    if (res && res.status === 409 && Array.isArray(data.avisos)) {
+      if (!confirm(`${data.avisos.join("\n")}\n\n¿Asignar de todos modos?`))
+        return;
+      ({ res, data } = await llamarOp(metodo, ruta, {
+        ...cuerpo,
+        forzar: true,
+      }));
+    }
+    if (!res || !res.ok) return errorOp(data.error ?? "No se pudo guardar.");
+    await Promise.all([cargarOperacion(), cargarHistorial()]);
+  }
+
+  function selectOp(
+    items: CatOp[],
+    actual: number | null,
+    vacio: string,
+    texto: (c: CatOp) => string,
+    actualTexto?: string | null,
+  ) {
+    const s = document.createElement("select");
+    s.append(new Option(vacio, ""));
+    for (const it of items) s.append(new Option(texto(it), String(it.id)));
+    // Si lo asignado quedó inactivo, se conserva visible para no perderlo sin querer.
+    if (actual !== null && !items.some((i) => i.id === actual))
+      s.append(
+        new Option(`${actualTexto ?? "#" + actual} (inactivo)`, String(actual)),
+      );
+    s.value = actual === null ? "" : String(actual);
+    return s;
+  }
+
+  function botonOp(texto: string, accion: () => void) {
+    const b = document.createElement("button");
+    b.type = "button";
+    b.textContent = texto;
+    b.addEventListener("click", accion);
+    return b;
+  }
+
+  function filaAsignacion(
+    rid: number,
+    tramo: string,
+    a: Asig | null,
+    editable: boolean,
+  ) {
+    const fila = document.createElement("div");
+    fila.className = "op-fila";
+    if (!editable) {
+      fila.textContent = a
+        ? `${a.chofer}${a.unidad ? " · " + a.unidad : ""}`
+        : "";
+      return fila;
+    }
+    const ch = selectOp(
+      catChoferes,
+      a?.chofer_id ?? null,
+      "Elige chofer…",
+      (c) => c.nombre,
+      a?.chofer,
+    );
+    const un = selectOp(
+      catUnidades,
+      a?.unidad_id ?? null,
+      "Sin unidad",
+      (c) => c.nombre + (c.placas ? ` (${c.placas})` : ""),
+      a?.unidad,
+    );
+    fila.append(ch, un);
+    fila.append(
+      botonOp(a ? "Guardar" : "Asignar", () => {
+        if (!ch.value) return errorOp("Elige un chofer.");
+        const cuerpo = {
+          chofer_id: Number(ch.value),
+          unidad_id: un.value ? Number(un.value) : null,
+        };
+        if (a)
+          enviarAsignacion(
+            "PATCH",
+            `/reservas/${rid}/asignaciones/${a.id}`,
+            cuerpo,
+          );
+        else
+          enviarAsignacion("POST", `/reservas/${rid}/asignaciones`, {
+            tramo,
+            ...cuerpo,
+          });
+      }),
+    );
+    if (a)
+      fila.append(
+        botonOp("Quitar", () => {
+          if (confirm("¿Quitar esta asignación?"))
+            enviarAsignacion("DELETE", `/reservas/${rid}/asignaciones/${a.id}`);
+        }),
+      );
+    return fila;
+  }
+  const ETIQ_SERVICIO: Record<string, string> = {
+    pendiente: "Sin iniciar",
+    en_camino: "En camino",
+    en_sitio: "En el punto",
+    a_bordo: "Cliente a bordo",
+    completado: "Completado",
+    no_show: "No se presentó",
+  };
+  const AVANCE: Record<string, [string, string] | null> = {
+    pendiente: ["en_camino", "En camino"],
+    en_camino: ["en_sitio", "Llegó al punto"],
+    en_sitio: ["a_bordo", "Cliente a bordo"],
+    a_bordo: ["completado", "Completar"],
+    completado: null,
+    no_show: null,
+  };
+  const RETROCESO: Record<string, string | null> = {
+    pendiente: null,
+    en_camino: "pendiente",
+    en_sitio: "en_camino",
+    a_bordo: "en_sitio",
+    completado: "a_bordo",
+    no_show: "en_sitio",
+  };
+
+  async function cambiarServicio(rid: number, a: Asig, estado: string) {
+    el("#op-error").hidden = true;
+    const { res, data } = await llamarOp(
+      "PATCH",
+      `/reservas/${rid}/asignaciones/${a.id}/estado`,
+      { estado },
+    );
+    if (!res || !res.ok) return errorOp(data.error ?? "No se pudo actualizar.");
+    await cargar(); // la reserva puede haberse completado sola
+  }
+
+  function servicioAsig(rid: number, leg: any, a: Asig) {
+    const f = document.createElement("div");
+    f.className = "op-servicio";
+    const e = document.createElement("span");
+    e.className = `op-svc op-svc--${a.estado_servicio}`;
+    e.textContent = ETIQ_SERVICIO[a.estado_servicio] ?? a.estado_servicio;
+    f.append(e);
+    if (leg.estado !== "confirmada" || !puede("reservas.editar")) return f;
+    const sig = AVANCE[a.estado_servicio];
+    if (sig) f.append(botonOp(sig[1], () => cambiarServicio(rid, a, sig[0])));
+    if (a.estado_servicio === "en_sitio")
+      f.append(
+        botonOp("No se presentó", () => {
+          if (
+            confirm(
+              "Se registra que el cliente no se presentó: por política no corresponde reembolso. ¿Continuar?",
+            )
+          )
+            cambiarServicio(rid, a, "no_show");
+        }),
+      );
+    const atras = RETROCESO[a.estado_servicio];
+    if (atras)
+      f.append(botonOp("Deshacer", () => cambiarServicio(rid, a, atras)));
+    return f;
+  }
+  async function cargarOperacion() {
+    const sec = el("#s-operacion");
+    const todos = hermanosActual.length > 1 ? hermanosActual : [reservaActual];
+    const legs = todos.filter(
+      (l) =>
+        l.es_venta === 1 &&
+        ["nueva", "confirmada", "completada"].includes(l.estado),
+    );
+    sec.hidden = legs.length === 0;
+    el("#d-sin-chofer").hidden = true;
+    if (!legs.length) return;
+
+    const datos = await Promise.all(
+      legs.map((l) => llamarOp("GET", `/reservas/${l.id}/asignaciones`)),
+    );
+    if (datos.every((d) => !d.res || !d.res.ok)) {
+      sec.hidden = true;
+      return;
+    }
+    const puedeEditar = puede("reservas.editar");
+    if (puedeEditar && datos.some((d) => d.res?.ok && d.data.editable)) {
+      const [rc, ru] = await Promise.all([
+        llamarOp("GET", "/operacion/choferes"),
+        llamarOp("GET", "/operacion/unidades"),
+      ]);
+      catChoferes = rc.data.items ?? [];
+      catUnidades = ru.data.items ?? [];
+    }
+
+    const corto = (s: string) =>
+      String(s ?? "")
+        .split(",")[0]
+        .trim()
+        .slice(0, 40);
+    const caja = el("#op-tramos");
+    caja.replaceChildren();
+    const multi = legs.length > 1;
+    let falta = 0;
+
+    legs.forEach((leg, i) => {
+      const { res, data } = datos[i];
+      if (!res || !res.ok) return;
+      const rid: number = leg.id;
+      const editable = data.editable && puedeEditar;
+      const bloqueLeg = document.createElement("div");
+      bloqueLeg.className = "op-leg";
+      if (multi) {
+        const h = document.createElement("h3");
+        h.textContent = `Traslado ${leg.tramo_indice} · ${corto(leg.origen)} → ${corto(leg.destino)}${rid === reservaActual.id ? " (esta)" : ""}`;
+        bloqueLeg.append(h);
+      }
+
+      if (puedeEditar) {
+        const barra = document.createElement("div");
+        barra.className = "op-vehiculos";
+        const lab = document.createElement("label");
+        lab.append("Vehículos requeridos");
+        const inp = document.createElement("input");
+        inp.type = "number";
+        inp.min = "1";
+        inp.max = "9999";
+        inp.value = String(data.vehiculos);
+        lab.append(inp);
+        barra.append(
+          lab,
+          botonOp("Guardar", async () => {
+            el("#op-error").hidden = true;
+            const r2 = await llamarOp("PATCH", `/reservas/${rid}`, {
+              vehiculos: Number(inp.value),
+            });
+            if (!r2.res || !r2.res.ok)
+              return errorOp(r2.data.error ?? "No se pudo guardar.");
+            await Promise.all([cargarOperacion(), cargarHistorial()]);
+          }),
+        );
+        bloqueLeg.append(barra);
+      }
+
+      for (const t of data.tramos as {
+        tramo: string;
+        fecha: string;
+        hora: string;
+      }[]) {
+        const propias: Asig[] = (data.asignaciones as Asig[]).filter(
+          (a) => a.tramo === t.tramo,
+        );
+        const faltan = Math.max(data.vehiculos - propias.length, 0);
+        if (["nueva", "confirmada"].includes(leg.estado)) falta += faltan;
+        const bloque = document.createElement("div");
+        bloque.className = "op-tramo";
+        const h = document.createElement("h3");
+        h.textContent = `${t.tramo === "ida" ? "Ida" : "Regreso"} · ${t.fecha} ${formatearHora(t.hora)}`;
+        const est = document.createElement("span");
+        est.className = faltan ? "op-estado op-estado--falta" : "op-estado";
+        est.textContent = faltan
+          ? `Faltan ${faltan} de ${data.vehiculos}`
+          : `${data.vehiculos} de ${data.vehiculos} asignados`;
+        h.append(est);
+        bloque.append(h);
+        for (const a of propias) {
+          const item = document.createElement("div");
+          item.className = "op-item";
+          item.append(
+            filaAsignacion(
+              rid,
+              t.tramo,
+              a,
+              editable && a.estado_servicio === "pendiente",
+            ),
+            servicioAsig(rid, leg, a),
+          );
+          bloque.append(item);
+        }
+        if (editable && faltan > 0) {
+          const item = document.createElement("div");
+          item.className = "op-item";
+          item.append(filaAsignacion(rid, t.tramo, null, true));
+          bloque.append(item);
+        }
+        bloqueLeg.append(bloque);
+      }
+      caja.append(bloqueLeg);
+    });
+
+    el("#d-sin-chofer").hidden = !(falta > 0);
+  }
   // ── Historial de cambios ──
   type Evento = {
     tipo: string;
@@ -404,7 +2099,465 @@ const { id } = Astro.params;
     }
   }
 
-  document.addEventListener("auth-ready", cargar);
+  // ── Usuario y permisos (para mostrar o no los botones dinámicos) ──
+  let usuario: { rol: string; permisos?: string[] } | null = null;
+  const puede = (p: string) =>
+    !!usuario &&
+    (usuario.rol === "admin" || (usuario.permisos ?? []).includes(p));
+  let monedaReserva = "USD";
+
+  document.addEventListener("auth-ready", (e) => {
+    usuario = (e as CustomEvent).detail.usuario;
+    cargar();
+  });
+  // ── Acciones por estado ──
+  let reservaActual: any = null;
+  let hermanosActual: any[] = [];
+
+  type Accion = {
+    clave: string;
+    texto: string;
+    permiso: string;
+    peligro?: boolean;
+    soloAdmin?: boolean;
+  };
+  const CONFIRMAR: Accion = {
+    clave: "confirmar",
+    texto: "Confirmar",
+    permiso: "reservas.confirmar",
+  };
+  const CANCELAR: Accion = {
+    clave: "cancelar",
+    texto: "Cancelar reserva",
+    permiso: "reservas.cancelar",
+    peligro: true,
+  };
+  const ACCIONES_POR_ESTADO: Record<string, Accion[]> = {
+    cotizacion_pendiente: [
+      {
+        clave: "marcar_respondida",
+        texto: "Marcar respondida",
+        permiso: "reservas.editar",
+      },
+      { ...CONFIRMAR, texto: "Confirmar como venta" },
+      { ...CANCELAR, texto: "Descartar" },
+    ],
+    cotizacion_respondida: [
+      { ...CONFIRMAR, texto: "Confirmar como venta" },
+      { ...CANCELAR, texto: "Descartar" },
+    ],
+    nueva: [CONFIRMAR, CANCELAR],
+    confirmada: [
+      {
+        clave: "completar",
+        texto: "Marcar completada",
+        permiso: "reservas.editar",
+      },
+      CANCELAR,
+    ],
+    completada: [
+      {
+        clave: "reabrir",
+        texto: "Reabrir a confirmada",
+        permiso: "reservas.editar",
+        soloAdmin: true,
+      },
+    ],
+    cancelada: [
+      { clave: "reactivar", texto: "Reactivar", permiso: "reservas.editar" },
+    ],
+  };
+  const MOTIVOS = [
+    "Cliente canceló",
+    "Sin respuesta del cliente",
+    "No hay disponibilidad",
+    "Reserva duplicada",
+    "Otro",
+  ];
+  const TEXTOS_ACCION: Record<string, string> = {
+    marcar_respondida: "La cotización pasa a «Cotización respondida».",
+    confirmar: "La reserva queda confirmada y se registra quién la confirmó.",
+    completar:
+      "Se marcan todos los vehículos como completados y el servicio se da por realizado.",
+    cancelar: "Indica el motivo. Queda en el historial.",
+    reactivar: "La reserva vuelve al estado que tenía antes de cancelarse.",
+    reabrir: "La reserva vuelve a «Confirmada».",
+  };
+
+  const dlg = document.querySelector<HTMLDialogElement>("#dlg-accion")!;
+  const dlgForm = document.querySelector<HTMLFormElement>("#dlg-form")!;
+  const dlgCampos = el("#dlg-campos");
+  const dlgError = el("#dlg-error");
+  const dlgOk = document.querySelector<HTMLButtonElement>("#dlg-ok")!;
+  let accionActual: Accion | null = null;
+  let accionId = Number(id);
+  let forzarCompletar = false;
+
+  function pintarAcciones() {
+    const caja = el("#acciones-botones");
+    caja.replaceChildren();
+    for (const a of ACCIONES_POR_ESTADO[reservaActual.estado] ?? []) {
+      if (a.soloAdmin ? usuario?.rol !== "admin" : !puede(a.permiso)) continue;
+      const b = document.createElement("button");
+      b.type = "button";
+      b.className = a.peligro ? "accion accion--peligro" : "accion";
+      b.textContent =
+        a.clave === "cancelar" && hermanosActual.length > 1
+          ? "Cancelar este traslado"
+          : a.texto;
+      b.addEventListener("click", () => abrirAccion(a));
+      caja.append(b);
+    }
+    el("#acciones").hidden = caja.children.length === 0;
+  }
+
+  function campoDlg<T extends HTMLElement>(etiqueta: string, control: T): T {
+    const l = document.createElement("label");
+    l.className = "dlg__campo";
+    const s = document.createElement("span");
+    s.textContent = etiqueta;
+    l.append(s, control);
+    dlgCampos.append(l);
+    return control;
+  }
+
+  function selectDlg(id: string, opciones: [string, string][]) {
+    const s = document.createElement("select");
+    s.id = id;
+    for (const [v, t] of opciones) s.append(new Option(t, v));
+    return s;
+  }
+
+  function inputDlg(id: string, tipo: string, ph = "") {
+    const i = document.createElement("input");
+    i.id = id;
+    i.type = tipo;
+    i.placeholder = ph;
+    if (tipo === "number") {
+      i.min = "0";
+      i.step = "0.01";
+    }
+    return i;
+  }
+
+  async function abrirAccion(a: Accion, leg?: any, todos = false) {
+    const r = leg ?? reservaActual;
+    accionId = r.id;
+    accionActual = a;
+    dlgCampos.replaceChildren();
+    dlgError.hidden = true;
+    dlgOk.disabled = false;
+    dlgOk.textContent = "Continuar";
+    forzarCompletar = false;
+    el("#dlg-titulo").textContent = a.texto;
+    el("#dlg-texto").textContent = TEXTOS_ACCION[a.clave] ?? "";
+
+    if (a.clave === "confirmar" && !(Number(r.monto) > 0)) {
+      campoDlg(
+        `Monto (${r.moneda}) — la reserva no tiene precio`,
+        inputDlg("dlg-monto", "number"),
+      );
+    }
+
+    if (a.clave === "cancelar") {
+      const motivo = campoDlg(
+        "Motivo",
+        selectDlg(
+          "dlg-motivo",
+          MOTIVOS.map((m) => [m, m]),
+        ),
+      );
+      if (r.estado.startsWith("cotizacion"))
+        motivo.value = "Sin respuesta del cliente";
+      const otro = campoDlg(
+        "Escribe el motivo",
+        inputDlg("dlg-motivo-otro", "text"),
+      );
+      const verOtro = () =>
+        (otro.parentElement!.hidden = motivo.value !== "Otro");
+      motivo.addEventListener("change", verOtro);
+      verOtro();
+
+      const venta =
+        r.es_venta === 1 && !String(r.estado).startsWith("cotizacion");
+      const pol = venta
+        ? await fetch(`${API_URL}/reservas/${r.id}/reembolso-politica`, {
+            credentials: "include",
+          })
+            .then((x) => (x.ok ? x.json() : null))
+            .catch(() => null)
+        : null;
+      // Hay algo que devolver si ese traslado tiene dinero cobrado (también con anticipo).
+      if (pol && Number(pol.base) > 0.005) {
+        const esAdmin = usuario?.rol === "admin";
+        const stripe = esAdmin && Number(pol.stripe) > 0.005;
+        el("#dlg-texto").textContent =
+          `Cobrado de este traslado: ${formatearMonto(pol.base, r.moneda)}.` +
+          (pol.aplica
+            ? ""
+            : ` Faltan menos de ${pol.horas_min} h para el servicio: por política no corresponde reembolso.`);
+
+        const reemb = campoDlg(
+          "Reembolso",
+          selectDlg("dlg-reembolso", [
+            ["no", "No reembolsar (se conserva el pago)"],
+            ["total", "Reembolso total (100% de lo cobrado)"],
+            ["parcial", `Reembolso parcial (${pol.pct}% según política)`],
+          ]),
+        );
+        const monto = campoDlg(
+          `Monto reembolsado (${r.moneda}) · con «todos los traslados» se calcula solo`,
+          inputDlg("dlg-reembolso-monto", "number"),
+        );
+        const sugerido = pol.aplica
+          ? (Math.round(Number(pol.base) * pol.pct) / 100).toFixed(2)
+          : "0.00";
+        monto.value = sugerido;
+        monto.dataset.sugerido = sugerido;
+        monto.disabled = !esAdmin; // solo el administrador puede salirse de la política
+
+        const via = campoDlg(
+          stripe
+            ? "¿Cómo se devuelve el dinero?"
+            : "El dinero se devuelve fuera del CRM; aquí solo se registra",
+          selectDlg(
+            "dlg-via",
+            stripe
+              ? [
+                  ["stripe", "Reembolsar ahora en Stripe"],
+                  ["registro", "Solo registrar (ya lo devolví por otro medio)"],
+                ]
+              : [["registro", "Solo registrar"]],
+          ),
+        );
+        const ver = () => {
+          monto.parentElement!.hidden = reemb.value !== "parcial";
+          via.parentElement!.hidden = reemb.value === "no";
+        };
+        reemb.addEventListener("change", ver);
+        ver();
+      }
+
+      if (hermanosActual.length > 1) {
+        const alc = campoDlg(
+          "Esta reserva tiene varios traslados",
+          selectDlg("dlg-alcance", [
+            ["tramo", "Cancelar solo este traslado"],
+            ["todos", "Cancelar todos los traslados"],
+          ]),
+        );
+        alc.value = todos ? "todos" : "tramo";
+      }
+    }
+    dlg.showModal();
+  }
+
+  const valorDlg = (id: string) =>
+    (
+      document.querySelector(`#${id}`) as
+        HTMLInputElement | HTMLSelectElement | null
+    )?.value ?? "";
+  const existeDlg = (id: string) => !!document.querySelector(`#${id}`);
+
+  document
+    .querySelector("#dlg-volver")!
+    .addEventListener("click", () => dlg.close());
+
+  dlgForm.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const a = accionActual!;
+    const cuerpo: Record<string, unknown> = { accion: a.clave };
+    if (existeDlg("dlg-monto")) cuerpo.monto = valorDlg("dlg-monto");
+    if (a.clave === "completar" && forzarCompletar) cuerpo.forzar = true;
+    if (a.clave === "cancelar") {
+      const m = valorDlg("dlg-motivo");
+      cuerpo.motivo = m === "Otro" ? valorDlg("dlg-motivo-otro").trim() : m;
+      if (existeDlg("dlg-reembolso")) {
+        cuerpo.reembolso = valorDlg("dlg-reembolso");
+        const cajaMonto = document.querySelector(
+          "#dlg-reembolso-monto",
+        ) as HTMLInputElement;
+        // Solo se envía si el administrador lo cambió; si no, el servidor aplica la política.
+        cuerpo.reembolso_monto =
+          usuario?.rol === "admin" &&
+          valorDlg("dlg-alcance") !== "todos" &&
+          cajaMonto.value !== (cajaMonto.dataset.sugerido ?? "")
+            ? cajaMonto.value
+            : "";
+        cuerpo.reembolso_via = valorDlg("dlg-via");
+      }
+      if (existeDlg("dlg-alcance")) cuerpo.alcance = valorDlg("dlg-alcance");
+    }
+
+    dlgError.hidden = true;
+    dlgOk.disabled = true;
+    dlgOk.textContent = "Procesando…";
+    const res = await fetch(`${API_URL}/reservas/${accionId}/accion`, {
+      method: "POST",
+      credentials: "include",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(cuerpo),
+    }).catch(() => null);
+    if (res && res.status === 401) {
+      window.location.href = "/login";
+      return;
+    }
+    const data = res ? await res.json().catch(() => ({})) : {};
+    if (!res || !res.ok) {
+      dlgError.textContent = data.error ?? "No se pudo completar la acción.";
+      dlgError.hidden = false;
+      dlgOk.disabled = false;
+      if (data.puede_forzar && a.clave === "completar") {
+        forzarCompletar = true;
+        dlgOk.textContent = "Completar de todos modos";
+      } else dlgOk.textContent = "Continuar";
+      return;
+    }
+    dlg.close();
+    await cargar();
+  });
+  // ── Consumibles ──
+  type Item = {
+    id: number;
+    nombre: string;
+    cantidad: number;
+    subtotal: number;
+    moneda: string;
+    origen: string;
+  };
+
+  async function cargarConsumibles() {
+    const res = await fetch(`${API_URL}/reservas/${id}/items`, {
+      credentials: "include",
+    });
+    if (!res.ok) return;
+    const { items }: { items: Item[] } = await res.json();
+    const lista = el("#cons-lista");
+    lista.replaceChildren();
+    el("#cons-vacio").hidden = items.length > 0;
+
+    for (const it of items) {
+      const fila = document.createElement("div");
+      fila.className = "cons-fila";
+      const nombre = document.createElement("span");
+      nombre.textContent = `${it.cantidad} × ${it.nombre}`;
+      const origen = document.createElement("span");
+      origen.className = "muted";
+      origen.textContent = ORIGEN_ITEM_LABELS[it.origen] ?? it.origen;
+      const monto = document.createElement("span");
+      monto.className = "cons-monto";
+      monto.textContent =
+        it.subtotal > 0 ? formatearMonto(it.subtotal, it.moneda) : "Incluido";
+      fila.append(nombre, origen, monto);
+      if (puede("reservas.editar")) {
+        const quitar = document.createElement("button");
+        quitar.type = "button";
+        quitar.className = "cons-quitar";
+        quitar.textContent = "Quitar";
+        quitar.addEventListener("click", () => quitarItem(it));
+        fila.append(quitar);
+      }
+      lista.append(fila);
+    }
+  }
+
+  async function cargarProductos() {
+    if (!puede("reservas.editar")) return;
+    const res = await fetch(`${API_URL}/productos?activo=1`, {
+      credentials: "include",
+    });
+    if (!res.ok) return; // sin permiso de productos: el formulario queda oculto
+    const { productos } = await res.json();
+    const sel = document.querySelector<HTMLSelectElement>("#cons-producto")!;
+    sel.replaceChildren(new Option("Elige un producto…", ""));
+    for (const p of productos) {
+      const precio = p.precios[monedaReserva] ?? p.precios.USD;
+      sel.append(
+        new Option(
+          `${p.nombre_es} · ${formatearMonto(precio, monedaReserva)}`,
+          p.codigo,
+        ),
+      );
+    }
+    if (productos.length) el("#cons-form").hidden = false;
+  }
+
+  function errorConsumible(t: string) {
+    const e = el("#cons-error");
+    e.textContent = t;
+    e.hidden = false;
+  }
+
+  document
+    .querySelector<HTMLFormElement>("#cons-form")!
+    .addEventListener("submit", async (e) => {
+      e.preventDefault();
+      el("#cons-error").hidden = true;
+      const codigo = (
+        document.querySelector("#cons-producto") as HTMLSelectElement
+      ).value;
+      const cantidad = Number(
+        (document.querySelector("#cons-cantidad") as HTMLInputElement).value,
+      );
+      if (!codigo) return errorConsumible("Elige un producto.");
+
+      const res = await fetch(`${API_URL}/reservas/${id}/items`, {
+        method: "POST",
+        credentials: "include",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ codigo, cantidad }),
+      }).catch(() => null);
+      if (res && res.status === 401) {
+        window.location.href = "/login";
+        return;
+      }
+      const data = res ? await res.json().catch(() => ({})) : {};
+      if (!res || !res.ok)
+        return errorConsumible(data.error ?? "No se pudo agregar.");
+
+      el("#d-monto").textContent = formatearMonto(data.monto, monedaReserva);
+      await Promise.all([
+        cargarConsumibles(),
+        cargarHistorial(),
+        cargarPago(),
+        cargarPagos(),
+      ]);
+      await confirmarGuardado({
+        titulo: "Consumible agregado",
+        mensaje: `Se agregó a la reserva. El monto ahora es ${formatearMonto(data.monto, monedaReserva)}.`,
+        volverHref: "/reservas",
+        volverTexto: "Volver a Reservas",
+        seguirTexto: "Seguir en esta reserva",
+      });
+    });
+
+  async function quitarItem(it: Item) {
+    if (!confirm(`¿Quitar ${it.cantidad} × ${it.nombre} de la reserva?`))
+      return;
+    const res = await fetch(`${API_URL}/reservas/${id}/items/${it.id}`, {
+      method: "DELETE",
+      credentials: "include",
+    }).catch(() => null);
+    if (res && res.status === 401) {
+      window.location.href = "/login";
+      return;
+    }
+    const data = res ? await res.json().catch(() => ({})) : {};
+    if (!res || !res.ok)
+      return errorConsumible(data.error ?? "No se pudo quitar.");
+
+    el("#d-monto").textContent = formatearMonto(data.monto, monedaReserva);
+    await Promise.all([cargarConsumibles(), cargarHistorial(), cargarPago(), cargarPagos()]);
+    await confirmarGuardado({
+      titulo: "Consumible quitado",
+      mensaje: data.monto_ajustado
+        ? `Se descontó del monto. El monto ahora es ${formatearMonto(data.monto, monedaReserva)}.`
+        : "Se quitó de la reserva. El monto no cambió.",
+      volverHref: "/reservas",
+      volverTexto: "Volver a Reservas",
+      seguirTexto: "Seguir en esta reserva",
+    });
+  }
 
   const form = document.querySelector<HTMLFormElement>("#form-editar")!;
   const editarMsg = document.querySelector<HTMLSpanElement>("#editar-msg")!;
@@ -417,21 +2570,62 @@ const { id } = Astro.params;
       .value;
     const notas = (document.querySelector("#e-notas") as HTMLTextAreaElement)
       .value;
+    const notasChofer = (
+      document.querySelector("#e-notas-chofer") as HTMLTextAreaElement
+    ).value;
 
     const res = await fetch(`${API_URL}/reservas/${id}`, {
       method: "PATCH",
       credentials: "include",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ estado, notas }),
+      body: JSON.stringify({
+        notas,
+        notas_chofer: notasChofer,
+        ...(usuario?.rol === "admin" ? { estado } : {}),
+      }),
     });
 
+    if (res.status === 401) {
+      window.location.href = "/login";
+      return;
+    }
     if (!res.ok) {
-      editarMsg.textContent = "No se pudo guardar. Intenta de nuevo.";
+      const data = await res.json().catch(() => ({}));
+      editarMsg.textContent =
+        data.error ?? "No se pudo guardar. Intenta de nuevo.";
       return;
     }
 
-    editarMsg.textContent = "Guardado.";
+    editarMsg.textContent = "";
     el("#d-estado-badge").textContent = ESTADO_LABELS[estado] ?? estado;
-    cargarHistorial();
+    cargar(); // refresca "Confirmada por", el estado y el historial
+    await confirmarGuardado({
+      titulo: "Reserva actualizada",
+      mensaje: "Los cambios de la reserva se guardaron correctamente.",
+      volverHref: "/reservas",
+      volverTexto: "Volver a Reservas",
+      seguirTexto: "Seguir en esta reserva",
+    });
   });
+  document
+    .querySelector<HTMLButtonElement>("#d-voucher")!
+    .addEventListener("click", async () => {
+      const w = window.open("about:blank", "_blank"); // se abre ya para que el navegador no lo bloquee
+      const res = await fetch(`${API_URL}/reservas/${id}/voucher-enlace`, {
+        credentials: "include",
+      }).catch(() => null);
+      const data = res ? await res.json().catch(() => ({})) : {};
+      if (!res || !res.ok || !data.url) {
+        w?.close();
+        alert(data.error ?? "No se pudo obtener el voucher.");
+        return;
+      }
+      if (!data.activo) {
+        alert(
+          "El voucher está desactivado en Configuración (Estado y voucher): la página no mostrará datos hasta activarlo.",
+        );
+      }
+      if (w) w.location.href = data.url;
+      else window.location.href = data.url;
+    });
 </script>

@@ -1,17 +1,739 @@
 ---
-import AppLayout from '../layouts/AppLayout.astro';
+import AppLayout from "../layouts/AppLayout.astro";
 ---
+
 <AppLayout title="Panel">
-  <p class="bienvenida">
-    Bienvenido. Ve a <a href="/reservas">Reservas</a> para consultarlas o cambiar su estado.
+  <div class="barra">
+    <h1>Panel</h1>
+    <select id="periodo" aria-label="Periodo">
+      <option value="mes">Mes actual</option>
+      <option value="hoy">Hoy</option>
+      <option value="7d">Últimos 7 días</option>
+      <option value="30d">Últimos 30 días</option>
+      <option value="mes_anterior">Mes anterior</option>
+    </select>
+  </div>
+
+  <p id="msg" class="muted">
+    Cargando…
   </p>
+  <p id="sin-acceso" class="muted" hidden>
+    Bienvenido. Ve a <a href="/reservas">Reservas</a> para consultarlas.
+  </p>
+
+  <div id="contenido" hidden>
+    <div id="tarjetas" class="tarjetas"></div>
+
+    <section id="s-ingresos" hidden>
+      <h2>
+        Ingresos <span id="rango" class="muted"></span>
+      </h2>
+      <div id="ingresos" class="tarjetas"></div>
+    </section>
+
+    <div class="dos">
+      <section>
+        <h2>Servicios por día</h2>
+        <div id="grafica"></div>
+      </section>
+      <section id="s-atencion">
+        <h2>Necesita atención</h2>
+        <div id="atencion"></div>
+      </section>
+    </div>
+
+    <section>
+      <h2>Próximos servicios (7 días)</h2>
+      <div id="proximos" class="lista"></div>
+    </section>
+
+    <section id="s-cupones" hidden>
+      <h2>Cupones más usados</h2>
+      <div id="cupones"></div>
+    </section>
+
+    <section id="s-sistema" hidden>
+      <h2>Estado del sistema</h2>
+      <div id="sistema" class="chips"></div>
+    </section>
+    <section id="s-stripe" hidden>
+      <h2>
+        Stripe <span id="stripe-modo" class="muted"></span>
+      </h2>
+      <p id="stripe-msg" class="muted">
+        Cargando…
+      </p>
+      <div id="stripe-saldo" class="tarjetas"></div>
+      <div class="dos">
+        <section>
+          <h3>Cobros recientes</h3>
+          <div id="stripe-cobros"></div>
+        </section>
+        <section>
+          <h3>Próximos depósitos</h3>
+          <div id="stripe-depositos"></div>
+        </section>
+      </div>
+    </section>
+  </div>
+  <dialog id="modal-lista">
+    <div class="modal__cab">
+      <h2 id="modal-titulo"></h2>
+      <button type="button" id="modal-cerrar" aria-label="Cerrar">
+        ✕
+      </button>
+    </div>
+    <div id="modal-cuerpo"></div>
+  </dialog>
 </AppLayout>
 
 <style>
-  .bienvenida {
-    color: var(--text-muted);
+  h3 {
+    font-size: 0.9rem;
+    font-weight: 600;
+    margin: 20px 0 8px;
   }
-  .bienvenida a {
+  .barra {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    margin-bottom: 20px;
+  }
+  .barra h1 {
+    font-size: 1.5rem;
+    font-weight: 600;
+    margin: 0;
+  }
+  .barra select {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    color: var(--text);
+    border-radius: var(--radius);
+    padding: 8px 10px;
+    font-family: var(--font-body);
+    font-size: 0.9rem;
+  }
+  h2 {
+    font-size: 1rem;
+    font-weight: 600;
+    margin: 28px 0 12px;
+  }
+  .muted {
+    color: var(--text-muted);
+    font-size: 0.9rem;
+    font-weight: 400;
+  }
+  .tarjetas {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
+    gap: 12px;
+  }
+  .dos {
+    display: grid;
+    grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr);
+    gap: 24px;
+  }
+  @media (max-width: 860px) {
+    .dos {
+      grid-template-columns: 1fr;
+      gap: 0;
+    }
+  }
+  #contenido :global(.tarjeta) {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-lg);
+    padding: 14px 16px;
+  }
+  #contenido :global(.tarjeta__etq) {
+    color: var(--text-muted);
+    font-size: 0.8rem;
+  }
+  #contenido :global(.tarjeta__val) {
+    font-size: 1.5rem;
+    font-weight: 600;
+    margin-top: 2px;
+  }
+  #contenido :global(.tarjeta__sub) {
+    color: var(--text-muted);
+    font-size: 0.8rem;
+    margin-top: 2px;
+  }
+  #contenido :global(.sube) {
     color: var(--accent);
   }
+  #contenido :global(.baja) {
+    color: var(--error);
+  }
+  #contenido :global(.graf) {
+    width: 100%;
+    height: 120px;
+    display: block;
+    fill: var(--accent);
+  }
+  #contenido :global(.graf__pie) {
+    display: flex;
+    justify-content: space-between;
+    color: var(--text-muted);
+    font-size: 0.75rem;
+    margin-top: 4px;
+  }
+  .lista {
+    overflow-x: auto;
+  }
+  #contenido :global(.fila) {
+    display: grid;
+    grid-template-columns:
+      130px 120px minmax(150px, 1fr) minmax(200px, 1.6fr)
+      60px;
+    min-width: 700px;
+    gap: 12px;
+    align-items: center;
+    padding: 10px 4px;
+    border-bottom: 1px solid var(--border);
+    text-decoration: none;
+    color: var(--text);
+    font-size: 0.9rem;
+  }
+  #contenido :global(a.fila:hover) {
+    background: var(--surface);
+  }
+  #contenido :global(.item) {
+    display: flex;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 8px 0;
+    border-bottom: 1px solid var(--border);
+    color: var(--text);
+    text-decoration: none;
+    font-size: 0.9rem;
+  }
+  #contenido :global(.item small) {
+    color: var(--text-muted);
+  }
+  #contenido :global(.chips) {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+  .chips :global(.chip) {
+    border: 1px solid var(--border);
+    border-radius: 999px;
+    padding: 4px 12px;
+    font-size: 0.85rem;
+    color: var(--text-muted);
+  }
+  .chips :global(.chip--ok) {
+    color: var(--accent);
+    border-color: var(--accent);
+  }
+  #contenido :global(button.tarjeta) {
+    text-align: left;
+    font: inherit;
+    color: inherit;
+    cursor: pointer;
+    width: 100%;
+  }
+  #contenido :global(button.tarjeta:hover) {
+    border-color: var(--accent);
+  }
+  dialog {
+    background: var(--surface);
+    color: var(--text);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-lg);
+    padding: 0;
+    width: min(760px, 92vw);
+    max-height: 80vh;
+  }
+  dialog::backdrop {
+    background: rgba(0, 0, 0, 0.55);
+  }
+  .modal__cab {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 16px 20px;
+    border-bottom: 1px solid var(--border);
+    position: sticky;
+    top: 0;
+    background: var(--surface);
+  }
+  .modal__cab h2 {
+    margin: 0;
+    font-size: 1.05rem;
+  }
+  .modal__cab button {
+    background: transparent;
+    border: none;
+    color: var(--text-muted);
+    font-size: 1.1rem;
+    cursor: pointer;
+  }
+  #modal-cuerpo {
+    padding: 4px 20px 16px;
+  }
+  #modal-cuerpo .muted {
+    padding: 12px 0;
+  }
+  #modal-lista :global(.m-fila) {
+    display: flex;
+    justify-content: space-between;
+    gap: 16px;
+    padding: 12px 0;
+    border-bottom: 1px solid var(--border);
+    color: var(--text);
+    text-decoration: none;
+    font-size: 0.9rem;
+  }
+  #modal-lista :global(.m-fila:hover) {
+    background: var(--bg, transparent);
+    color: var(--accent);
+  }
+  #modal-lista :global(.m-fila small) {
+    color: var(--text-muted);
+  }
+  #modal-lista :global(.m-der) {
+    text-align: right;
+    white-space: nowrap;
+  }
 </style>
+
+<script>
+  import { API_URL } from "../lib/api";
+  import {
+    VEHICULO_LABELS,
+    ESTADO_LABELS,
+    formatearMonto,
+    formatearHora,
+  } from "../lib/labels";
+
+  const $ = <T extends HTMLElement>(s: string) => document.querySelector<T>(s)!;
+  const esc = (v: unknown) =>
+    String(v ?? "").replace(
+      /[&<>"']/g,
+      (c) =>
+        ({
+          "&": "&amp;",
+          "<": "&lt;",
+          ">": "&gt;",
+          '"': "&quot;",
+          "'": "&#39;",
+        })[c]!,
+    );
+
+  const selPeriodo = $<HTMLSelectElement>("#periodo");
+  try {
+    const g = localStorage.getItem("crm-panel-periodo");
+    if (g && [...selPeriodo.options].some((o) => o.value === g))
+      selPeriodo.value = g;
+  } catch {
+    /* sin almacenamiento */
+  }
+
+  const tarjeta = (etq: string, val: string, sub = "", lista = "") => {
+    const cuerpo = `<div class="tarjeta__etq">${esc(etq)}</div><div class="tarjeta__val">${val}</div>${sub ? `<div class="tarjeta__sub">${sub}</div>` : ""}`;
+    return lista
+      ? `<button type="button" class="tarjeta tarjeta--click" data-lista="${lista}">${cuerpo}</button>`
+      : `<div class="tarjeta">${cuerpo}</div>`;
+  };
+
+  const variacion = (a: number, p: number) => {
+    if (!p) return a ? "sin periodo previo" : "";
+    const pct = Math.round(((a - p) / p) * 100);
+    const cls = pct >= 0 ? "sube" : "baja";
+    return `<span class="${cls}">${pct >= 0 ? "▲" : "▼"} ${Math.abs(pct)}%</span> vs. periodo anterior`;
+  };
+
+  const fechaCorta = (ymd: string) => {
+    const [, m, d] = ymd.split("-");
+    return `${d}/${m}`;
+  };
+
+  function grafica(g: { dia: string; n: number }[]) {
+    if (!g.length) return "";
+    const W = 600;
+    const H = 120;
+    const max = Math.max(1, ...g.map((x) => x.n));
+    const bw = W / g.length;
+    const barras = g
+      .map((x, i) => {
+        const h = x.n ? Math.max(3, Math.round((x.n / max) * (H - 8))) : 0;
+        return `<rect x="${(i * bw + 1).toFixed(1)}" y="${H - h}" width="${Math.max(bw - 2, 1).toFixed(1)}" height="${h}" rx="2"><title>${esc(x.dia)}: ${x.n}</title></rect>`;
+      })
+      .join("");
+    const total = g.reduce((s, x) => s + x.n, 0);
+    return `<svg class="graf" viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" role="img" aria-label="Servicios por día">${barras}</svg>
+      <div class="graf__pie"><span>${esc(fechaCorta(g[0].dia))}</span><span>${total} servicios</span><span>${esc(fechaCorta(g[g.length - 1].dia))}</span></div>`;
+  }
+  async function anticiposAtencion() {
+    const res = await fetch(`${API_URL}/pagos/sin-anticipo`, {
+      credentials: "include",
+    }).catch(() => null);
+    if (!res || !res.ok) return;
+    const d = await res.json();
+    if (!d.reservas.length) return;
+    const caja = $("#atencion");
+    caja.querySelector("p.muted")?.remove(); // quita «Todo en orden»
+    caja.insertAdjacentHTML(
+      "beforeend",
+      d.reservas
+        .map(
+          (p: any) =>
+            `<a class="item" href="/reservas/${p.id}"><span>${esc(p.codigo)} · ${esc(p.cliente)}<br /><small>Reserva grande sin anticipo · ${esc(p.fecha_servicio)} ${esc(formatearHora(p.hora_servicio))}</small></span><span>${esc(formatearMonto(p.monto, p.moneda))}</span></a>`,
+        )
+        .join(""),
+    );
+  }
+  async function conciliacionAtencion() {
+    const res = await fetch(`${API_URL}/pagos/conciliacion?dias=7`, {
+      credentials: "include",
+    }).catch(() => null);
+    if (!res || !res.ok) return; // sin permiso o Stripe no disponible: no estorba
+    const d = await res.json();
+    if (!d.resumen?.diferencias) return;
+    const caja = $("#atencion");
+    caja.querySelector("p.muted")?.remove();
+    caja.insertAdjacentHTML(
+      "beforeend",
+      `<a class="item" href="/conciliacion"><span>Conciliación con Stripe<br /><small>${d.resumen.diferencias} diferencia(s) en los últimos 7 días</small></span><span>Revisar</span></a>`,
+    );
+  }
+  async function alertasOperacion() {
+    const res = await fetch(`${API_URL}/operacion/alertas`, {
+      credentials: "include",
+    }).catch(() => null);
+    if (!res || !res.ok) return; // sin permiso o sin conexión: se omite
+    const d = await res.json();
+    const items: string[] = [];
+    const donde = (a: any) =>
+      `${a.tramo === "regreso" ? "Regreso · " : ""}${esc(a.fecha)} ${esc(formatearHora(a.hora))}`;
+    for (const a of d.sin_asignar ?? [])
+      items.push(
+        `<a class="item" href="/servicios?fecha=${esc(a.fecha)}"><span>${esc(a.codigo)} · ${esc(a.cliente)}<br /><small>Sin chofer (${a.faltan} por asignar) · ${donde(a)}</small></span><span class="baja">!</span></a>`,
+      );
+    for (const a of d.sin_cerrar ?? [])
+      items.push(
+        `<a class="item" href="/servicios?fecha=${esc(a.fecha)}"><span>${esc(a.codigo)} · ${esc(a.cliente)}<br /><small>Servicio sin cerrar · ${donde(a)}</small></span><span class="baja">!</span></a>`,
+      );
+    if (!items.length) return;
+    const caja = $("#atencion");
+    caja.querySelector("p.muted")?.remove(); // quita «Todo en orden»
+    caja.insertAdjacentHTML("beforeend", items.join(""));
+  }
+  async function cargar() {
+    const msg = $<HTMLParagraphElement>("#msg");
+    msg.hidden = false;
+    msg.textContent = "Cargando…";
+    $("#contenido").hidden = true;
+    $("#sin-acceso").hidden = true;
+
+    const res = await fetch(
+      `${API_URL}/panel/resumen?periodo=${encodeURIComponent(selPeriodo.value)}`,
+      { credentials: "include" },
+    );
+    if (res.status === 401) {
+      window.location.href = "/login";
+      return;
+    }
+    if (res.status === 403) {
+      msg.hidden = true;
+      $("#sin-acceso").hidden = false;
+      return;
+    }
+    if (!res.ok) {
+      msg.textContent = "No se pudo cargar el panel.";
+      return;
+    }
+    const d = await res.json();
+    msg.hidden = true;
+    $("#contenido").hidden = false;
+
+    // Tarjetas del día
+    const t = d.tarjetas;
+    $("#tarjetas").innerHTML =
+      tarjeta(
+        "Por confirmar",
+        String(t.porConfirmar),
+        t.porConfirmar ? "reservas nuevas" : "",
+        "por_confirmar",
+      ) +
+      tarjeta("Servicios hoy", String(t.hoy), "", "hoy") +
+      tarjeta("Servicios mañana", String(t.manana), "", "manana") +
+      tarjeta("Reservas nuevas (24 h)", String(t.nuevas), "", "nuevas") +
+      tarjeta(
+        "Pendientes de pago",
+        String(t.pendientesPago),
+        "",
+        "pendientes_pago",
+      ) +
+      tarjeta(
+        "Cotizaciones abiertas",
+        String(t.cotizaciones),
+        "",
+        "cotizaciones",
+      ) +
+      (t.vencidas
+        ? tarjeta(
+            "Vencidas sin resolver",
+            String(t.vencidas),
+            "servicio ya pasado",
+            "vencidas",
+          )
+        : "");
+
+    // Ingresos (solo si la API los envió)
+    const sIngr = $("#s-ingresos");
+    if (d.ingresos) {
+      const i = d.ingresos;
+      $("#rango").textContent =
+        `${fechaCorta(d.rango.desde)} – ${fechaCorta(d.rango.hasta)}`;
+      const porMoneda = i.porMoneda
+        .filter((m: any) => m.actual > 0)
+        .map((m: any) =>
+          tarjeta(
+            `Vendido en ${m.moneda}`,
+            esc(formatearMonto(m.actual, m.moneda)),
+            `${m.reservas} reservas`,
+          ),
+        )
+        .join("");
+      $("#ingresos").innerHTML =
+        tarjeta(
+          "Total equivalente en USD",
+          esc(formatearMonto(i.usdActual, "USD")),
+          variacion(i.usdActual, i.usdPrevio),
+        ) +
+        tarjeta(
+          "Reservas",
+          String(i.reservas),
+          variacion(i.reservas, i.reservasPrevio),
+        ) +
+        tarjeta(
+          "Ticket promedio",
+          esc(formatearMonto(i.ticketUsd, "USD")),
+          "equivalente USD",
+        ) +
+        porMoneda;
+      sIngr.hidden = false;
+    } else {
+      sIngr.hidden = true;
+    }
+
+    // Gráfica
+    $("#grafica").innerHTML = grafica(d.grafica);
+
+    // Atención
+    const a = d.atencion;
+    let html = "";
+    const idsVencidas = new Set((a.vencidas ?? []).map((p: any) => p.id));
+    for (const p of a.vencidas ?? []) {
+      html += `<a class="item" href="/reservas/${p.id}"><span>${esc(p.codigo)} · ${esc(p.cliente)}<br /><small>Servicio ya pasado, sigue en Nueva · ${esc(p.fecha_servicio)} ${esc(formatearHora(p.hora_servicio))}</small></span><span class="baja">!</span></a>`;
+    }
+    for (const p of a.sinConfirmar ?? []) {
+      if (idsVencidas.has(p.id)) continue;
+      html += `<a class="item" href="/reservas/${p.id}"><span>${esc(p.codigo)} · ${esc(p.cliente)}<br /><small>Nueva sin confirmar · servicio ${esc(p.fecha_servicio)} ${esc(formatearHora(p.hora_servicio))}</small></span><span class="baja">!</span></a>`;
+    }
+    for (const p of a.pagos) {
+      html += `<a class="item" href="/reservas/${p.id}"><span>${esc(p.codigo)} · ${esc(p.cliente)}<br /><small>Sin pago confirmado · ${esc(p.fecha_servicio)} ${esc(formatearHora(p.hora_servicio))}</small></span><span>${esc(formatearMonto(p.monto, p.moneda))}</span></a>`;
+    }
+    if (a.correosFallidos > 0)
+      html += `<a class="item" href="/notificaciones"><span>Correos fallidos (7 días)</span><span class="baja">${a.correosFallidos}</span></a>`;
+    if (a.comentarios > 0)
+      html += `<a class="item" href="/comentarios"><span>Comentarios por moderar</span><span>${a.comentarios}</span></a>`;
+    $("#atencion").innerHTML = html || `<p class="muted">Todo en orden.</p>`;
+    await anticiposAtencion();
+    await conciliacionAtencion();
+    await alertasOperacion();
+    // Próximos servicios
+    $("#proximos").innerHTML = d.proximos.length
+      ? d.proximos
+          .map(
+            (r: any) => `<a class="fila" href="/reservas/${r.id}">
+              <span>${esc(r.fecha_servicio)} · ${esc(formatearHora(r.hora_servicio))}</span>
+              <span>${esc(r.codigo)}</span>
+              <span>${esc(r.cliente)}</span>
+              <span>${esc(r.origen)} → ${esc(r.destino)}</span>
+              <span>${esc(r.pasajeros)} pax<br /><small>${esc(VEHICULO_LABELS[r.vehiculo_id] ?? r.vehiculo_id)}</small></span>
+            </a>`,
+          )
+          .join("")
+      : `<p class="muted">No hay servicios confirmados en los próximos 7 días.</p>`;
+
+    // Cupones
+    const sCup = $("#s-cupones");
+    if (d.cupones.length) {
+      $("#cupones").innerHTML = d.cupones
+        .map(
+          (c: any) =>
+            `<div class="item"><span>${esc(c.codigo)}</span><span>${c.usos} usos</span></div>`,
+        )
+        .join("");
+      sCup.hidden = false;
+    } else {
+      sCup.hidden = true;
+    }
+
+    // Sistema
+    const sSis = $("#s-sistema");
+    if (d.sistema) {
+      const chip = (txt: string, ok: boolean) =>
+        `<span class="chip ${ok ? "chip--ok" : ""}">${esc(txt)}: ${ok ? "activo" : "apagado"}</span>`;
+      $("#sistema").innerHTML =
+        chip("Correos", !!d.sistema.correoHabilitado) +
+        chip("Voucher", !!d.sistema.voucherHabilitado) +
+        `<a class="chip" href="/configuracion">Configuración</a>`;
+      sSis.hidden = false;
+    } else {
+      sSis.hidden = true;
+    }
+  }
+  const ESTADO_COBRO: Record<string, string> = {
+    succeeded: "Pagado",
+    pending: "Pendiente",
+    failed: "Fallido",
+    reembolsado: "Reembolsado",
+    reembolso_parcial: "Reembolso parcial",
+  };
+  const ESTADO_DEPOSITO: Record<string, string> = {
+    paid: "Depositado",
+    pending: "Pendiente",
+    in_transit: "En camino",
+    canceled: "Cancelado",
+    failed: "Fallido",
+  };
+
+  async function cargarStripe() {
+    const sec = $("#s-stripe");
+    const msg = $<HTMLParagraphElement>("#stripe-msg");
+    sec.hidden = false;
+    msg.hidden = false;
+    msg.textContent = "Cargando…";
+    try {
+      const res = await fetch(`${API_URL}/panel/stripe`, {
+        credentials: "include",
+      });
+      if (!res.ok) {
+        const e = await res.json().catch(() => ({}));
+        msg.textContent = `No se pudo consultar Stripe${e.error ? `: ${e.error}` : "."}`;
+        return;
+      }
+      const s = await res.json();
+      msg.hidden = true;
+      $("#stripe-modo").textContent =
+        s.modo === "real" ? "· cuenta real" : "· modo prueba";
+
+      const saldo = (lista: any[], etq: string) =>
+        lista
+          .map((x) =>
+            tarjeta(
+              `${etq} (${x.moneda})`,
+              esc(formatearMonto(x.monto, x.moneda)),
+            ),
+          )
+          .join("");
+      $("#stripe-saldo").innerHTML =
+        saldo(s.saldo.disponible, "Disponible") +
+        saldo(s.saldo.pendiente, "Por depositar");
+
+      $("#stripe-cobros").innerHTML = s.cobros.length
+        ? s.cobros
+            .map((x: any) => {
+              const ref = x.codigo
+                ? x.reservaId
+                  ? `<a href="/reservas/${x.reservaId}">${esc(x.codigo)}</a>`
+                  : `${esc(x.codigo)} <small>(no está en el CRM)</small>`
+                : "Sin código";
+              return `<div class="item"><span>${ref} · ${esc(x.correo ?? "sin correo")}<br /><small>${esc(x.fecha)} · ${esc(x.tarjeta ?? "")} · ${esc(ESTADO_COBRO[x.estado] ?? x.estado)}</small></span><span>${esc(formatearMonto(x.monto, x.moneda))}</span></div>`;
+            })
+            .join("")
+        : `<p class="muted">Sin cobros todavía.</p>`;
+
+      $("#stripe-depositos").innerHTML = s.depositos.length
+        ? s.depositos
+            .map(
+              (x: any) =>
+                `<div class="item"><span>${esc(x.llegada)}<br /><small>${esc(ESTADO_DEPOSITO[x.estado] ?? x.estado)}</small></span><span>${esc(formatearMonto(x.monto, x.moneda))}</span></div>`,
+            )
+            .join("")
+        : `<p class="muted">Sin depósitos todavía.</p>`;
+    } catch {
+      msg.textContent = "No se pudo consultar Stripe.";
+    }
+  }
+
+  // ── Ventana con las reservas detrás de cada tarjeta ──
+  const TITULOS: Record<string, string> = {
+    por_confirmar: "Por confirmar",
+    hoy: "Servicios de hoy",
+    manana: "Servicios de mañana",
+    nuevas: "Reservas nuevas (últimas 24 h)",
+    pendientes_pago: "Pendientes de pago",
+    cotizaciones: "Cotizaciones abiertas",
+    vencidas: "Nuevas con servicio ya pasado",
+  };
+  const modal = $<HTMLDialogElement>("#modal-lista");
+  const cuerpoModal = $("#modal-cuerpo");
+
+  async function abrirLista(tipo: string) {
+    $("#modal-titulo").textContent = TITULOS[tipo] ?? "Reservas";
+    cuerpoModal.innerHTML = `<p class="muted">Cargando…</p>`;
+    modal.showModal();
+
+    const res = await fetch(
+      `${API_URL}/panel/lista?tipo=${encodeURIComponent(tipo)}`,
+      { credentials: "include" },
+    ).catch(() => null);
+    if (res && res.status === 401) {
+      window.location.href = "/login";
+      return;
+    }
+    if (!res || !res.ok) {
+      cuerpoModal.innerHTML = `<p class="muted">No se pudo cargar la lista.</p>`;
+      return;
+    }
+    const d = await res.json();
+    if (!d.reservas.length) {
+      cuerpoModal.innerHTML = `<p class="muted">No hay reservas en esta lista.</p>`;
+      return;
+    }
+    cuerpoModal.innerHTML =
+      d.reservas
+        .map((r: any) => {
+          // En hoy/mañana también salen los regresos: se distinguen por la fecha.
+          const esRegreso = d.fecha && r.fecha_servicio !== d.fecha;
+          const cuando = esRegreso
+            ? `Regreso · ${esc(formatearHora(r.hora_regreso))}`
+            : `${esc(r.fecha_servicio)} · ${esc(formatearHora(r.hora_servicio))}`;
+          return `<a class="m-fila" href="/reservas/${r.id}"><span><strong>${esc(r.codigo)}</strong> · ${esc(r.cliente)}<br /><small>${cuando} · ${esc(r.origen)} → ${esc(r.destino)}</small></span><span class="m-der">${esc(ESTADO_LABELS[r.estado] ?? r.estado)}<br /><small>${esc(formatearMonto(r.monto, r.moneda))}</small></span></a>`;
+        })
+        .join("") +
+      (d.reservas.length >= d.limite
+        ? `<p class="muted">Mostrando las primeras ${d.limite}. Usa Reservas para ver el resto.</p>`
+        : "");
+  }
+
+  $("#tarjetas").addEventListener("click", (e) => {
+    const b = (e.target as HTMLElement).closest<HTMLElement>("[data-lista]");
+    if (b) abrirLista(b.dataset.lista!);
+  });
+  $("#modal-cerrar").addEventListener("click", () => modal.close());
+  modal.addEventListener("click", (e) => {
+    if (e.target === modal) modal.close(); // clic en el fondo oscuro
+  });
+
+  document.addEventListener("auth-ready", (e) => {
+    const u = (e as CustomEvent).detail.usuario;
+    if (u.rol === "admin" || (u.permisos ?? []).includes("pagos.ver"))
+      cargarStripe();
+  });
+  document.addEventListener("auth-ready", cargar);
+  selPeriodo.addEventListener("change", () => {
+    try {
+      localStorage.setItem("crm-panel-periodo", selPeriodo.value);
+    } catch {
+      /* sin almacenamiento */
+    }
+    cargar();
+  });
+</script>

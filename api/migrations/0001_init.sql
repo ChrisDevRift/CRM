@@ -1,3 +1,4 @@
+--api/migrations/0001_init.sql
 -- CRM Luxury Transfers Riviera — esquema inicial (Cloudflare D1 / SQLite)
 -- Borrador para revisión — ver notas al final antes de aplicar
 

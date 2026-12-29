@@ -1,0 +1,78 @@
+---
+import AppLayout from "../../layouts/AppLayout.astro";
+---
+<AppLayout title="Clientes duplicados">
+  <a class="volver" href="/clientes">← Clientes</a>
+  <h1>Posibles duplicados</h1>
+  <p class="muted">Clientes que comparten teléfono. Elige cuál conservar: las reservas y comentarios de los demás pasan a ese cliente y los demás se eliminan. No se puede deshacer.</p>
+  <p id="d-msg" class="muted">Cargando…</p>
+  <div id="d-grupos"></div>
+</AppLayout>
+
+<style>
+  h1 { font-size: 1.5rem; font-weight: 600; margin: 8px 0 12px; }
+  .muted { color: var(--text-muted); font-size: 0.9rem; }
+  .volver { font-size: 0.85rem; color: var(--text-muted); text-decoration: none; }
+  #d-grupos :global(.grupo) { border: 1px solid var(--border); border-radius: var(--radius); padding: 12px 16px; margin: 16px 0; max-width: 820px; }
+  #d-grupos :global(.cli) { display: flex; gap: 12px; align-items: center; justify-content: space-between; padding: 8px 0; border-bottom: 1px solid var(--border); font-size: 0.9rem; }
+  #d-grupos :global(.cli:last-child) { border-bottom: none; }
+  #d-grupos :global(button) { background: var(--accent); color: var(--on-accent); border: none; border-radius: var(--radius); padding: 6px 14px; font-weight: 600; cursor: pointer; font-size: 0.85rem; }
+  #d-grupos :global(button:disabled) { opacity: 0.6; cursor: default; }
+</style>
+
+<script>
+  import { API_URL } from "../../lib/api";
+
+  type Cli = { id: number; nombre: string; email: string | null; telefono: string; reservas: number };
+  const msg = document.querySelector<HTMLElement>("#d-msg")!;
+  const cont = document.querySelector<HTMLElement>("#d-grupos")!;
+
+  async function cargar() {
+    cont.replaceChildren();
+    msg.hidden = false;
+    msg.textContent = "Cargando…";
+    const res = await fetch(`${API_URL}/clientes/duplicados`, { credentials: "include" });
+    if (res.status === 401) { window.location.href = "/login"; return; }
+    if (!res.ok) { msg.textContent = "No se pudo cargar."; return; }
+    const { grupos }: { grupos: Cli[][] } = await res.json();
+    if (!grupos.length) { msg.textContent = "No hay duplicados por teléfono."; return; }
+    msg.hidden = true;
+
+    for (const g of grupos) {
+      const caja = document.createElement("div");
+      caja.className = "grupo";
+      for (const cli of g) {
+        const fila = document.createElement("div");
+        fila.className = "cli";
+        const t = document.createElement("span");
+        t.textContent = `${cli.nombre} · ${cli.email ?? "sin correo"} · ${cli.telefono} · ${cli.reservas} reservas`;
+        const b = document.createElement("button");
+        b.type = "button";
+        b.textContent = "Conservar este";
+        b.addEventListener("click", async () => {
+          const otros = g.filter((x) => x.id !== cli.id);
+          if (!confirm(`Se conservará a «${cli.nombre}» y se eliminarán ${otros.length} cliente(s) duplicado(s). No se puede deshacer. ¿Continuar?`)) return;
+          b.disabled = true;
+          for (const o of otros) {
+            const r = await fetch(`${API_URL}/clientes/${cli.id}/fusionar`, {
+              method: "POST",
+              credentials: "include",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({ origen_id: o.id }),
+            });
+            if (!r.ok) {
+              const d = await r.json().catch(() => ({}));
+              alert(d.error ?? "No se pudo fusionar.");
+              break;
+            }
+          }
+          await cargar();
+        });
+        fila.append(t, b);
+        caja.append(fila);
+      }
+      cont.append(caja);
+    }
+  }
+  document.addEventListener("auth-ready", cargar);
+</script>

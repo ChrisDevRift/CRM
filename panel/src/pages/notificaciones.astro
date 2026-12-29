@@ -1,0 +1,321 @@
+---
+// panel/src/pages/notificaciones.astro
+import AppLayout from "../layouts/AppLayout.astro";
+---
+
+<AppLayout title="Notificaciones">
+  <div class="barra">
+    <h1>Notificaciones</h1>
+    <button
+      id="procesar"
+      class="sec"
+      type="button"
+      data-permiso="notificaciones.gestionar">Enviar pendientes ahora</button
+    >
+  </div>
+  <p class="muted">
+    Correos generados por reservas y cotizaciones. El envío es automático cada
+    minuto.
+  </p>
+
+  <div id="resumen" class="resumen"></div>
+  <div class="filtros">
+    <select id="f-estado" aria-label="Estado">
+      <option value="">Todos los estados</option>
+      <option value="pendiente">Pendientes</option>
+      <option value="enviado">Enviadas</option>
+      <option value="fallido">Fallidas</option>
+      <option value="cancelado">Canceladas</option>
+    </select>
+  </div>
+
+  <div class="lista">
+    <div class="fila fila--header">
+      <span>Fecha</span>
+      <span>Reserva</span>
+      <span>Evento</span>
+      <span>Destinatario</span>
+      <span>Estado</span>
+      <span></span>
+    </div>
+    <p id="lista-msg" class="muted">Cargando…</p>
+    <div id="lista-filas"></div>
+  </div>
+</AppLayout>
+
+<style>
+  h1 {
+    font-size: 1.5rem;
+    font-weight: 600;
+    margin: 0;
+  }
+  .barra {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    margin-bottom: 8px;
+  }
+  .muted {
+    color: var(--text-muted);
+    font-size: 0.9rem;
+  }
+  .sec {
+    background: transparent;
+    border: 1px solid var(--border);
+    color: var(--text);
+    border-radius: var(--radius);
+    padding: 7px 14px;
+    font-size: 0.85rem;
+    cursor: pointer;
+  }
+  .sec:hover {
+    border-color: var(--accent);
+    color: var(--accent);
+  }
+  .resumen {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px 18px;
+    margin: 16px 0;
+    font-size: 0.9rem;
+  }
+  .filtros {
+    margin-bottom: 16px;
+  }
+  .filtros select {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    color: var(--text);
+    border-radius: var(--radius);
+    padding: 8px 10px;
+    font-family: var(--font-body);
+    font-size: 0.9rem;
+  }
+  .lista {
+    overflow-x: auto;
+  }
+  .lista :global(.fila) {
+    display: grid;
+    grid-template-columns: 150px 130px 210px minmax(180px, 1fr) 120px 110px;
+    min-width: 960px;
+    gap: 12px;
+    align-items: start;
+    padding: 11px 4px;
+    border-bottom: 1px solid var(--border);
+    font-size: 0.88rem;
+  }
+  .lista :global(.fila--header) {
+    color: var(--text-muted);
+    font-size: 0.8rem;
+  }
+  .lista :global(.apagado) {
+    color: var(--text-muted);
+  }
+  .lista :global(.ok) {
+    color: var(--accent);
+  }
+  .lista :global(.mal) {
+    color: var(--error);
+  }
+  .lista :global(.error-detalle) {
+    grid-column: 1 / -1;
+    color: var(--error);
+    font-size: 0.8rem;
+  }
+  .lista :global(.fila a) {
+    color: var(--accent);
+    text-decoration: none;
+  }
+  .lista :global(.fila button) {
+    background: transparent;
+    border: 1px solid var(--border);
+    color: var(--text);
+    border-radius: var(--radius);
+    padding: 4px 10px;
+    font-size: 0.8rem;
+    cursor: pointer;
+  }
+</style>
+
+<script>
+  import { API_URL } from "../lib/api";
+  import { confirmarGuardado } from "../lib/aviso";
+
+  const EVENTOS: Record<string, string> = {
+    reserva_recibida: "Confirmación al cliente (reserva)",
+    cotizacion_recibida: "Acuse al cliente (cotización)",
+    aviso_reserva: "Aviso interno (reserva)",
+    aviso_cotizacion: "Aviso interno (cotización)",
+    solicitud_comentario: "Solicitud de comentario",
+  };
+  const ESTADOS: Record<string, string> = {
+    pendiente: "Pendiente",
+    enviando: "Enviando…",
+    enviado: "Enviada",
+    fallido: "Fallida",
+    cancelado: "Cancelada",
+  };
+
+  const filas = document.querySelector<HTMLDivElement>("#lista-filas")!;
+  const msg = document.querySelector<HTMLParagraphElement>("#lista-msg")!;
+  const fEstado = document.querySelector<HTMLSelectElement>("#f-estado")!;
+  const resumen = document.querySelector<HTMLDivElement>("#resumen")!;
+
+  let usuario: { rol: string; permisos?: string[] } | null = null;
+  const puedeGestionar = () =>
+    !!usuario &&
+    (usuario.rol === "admin" ||
+      (usuario.permisos ?? []).includes("notificaciones.gestionar"));
+
+  const cuando = (s: string | null) =>
+    s
+      ? new Date(s.replace(" ", "T") + "Z").toLocaleString("es-MX", {
+          timeZone: "America/Cancun",
+          dateStyle: "short",
+          timeStyle: "short",
+        })
+      : "—";
+
+  function celda(texto: string, clase = ""): HTMLSpanElement {
+    const s = document.createElement("span");
+    s.textContent = texto;
+    if (clase) s.className = clase;
+    return s;
+  }
+
+  async function accion(id: number, tipo: "reintentar" | "cancelar") {
+    const res = await fetch(`${API_URL}/notificaciones/${id}/${tipo}`, {
+      method: "POST",
+      credentials: "include",
+    }).catch(() => null);
+    const data = res ? await res.json().catch(() => ({})) : {};
+    if (!res || !res.ok) {
+      alert(data.error ?? "No se pudo completar la acción.");
+      return;
+    }
+    cargar();
+  }
+
+  async function cargar() {
+    msg.hidden = false;
+    msg.textContent = "Cargando…";
+    filas.replaceChildren();
+    const params = new URLSearchParams();
+    if (fEstado.value) params.set("estado", fEstado.value);
+
+    const res = await fetch(`${API_URL}/notificaciones?${params}`, {
+      credentials: "include",
+    });
+    if (res.status === 401) {
+      window.location.href = "/login";
+      return;
+    }
+    if (res.status === 403) {
+      msg.textContent = "No tienes permiso para ver las notificaciones.";
+      return;
+    }
+    if (!res.ok) {
+      msg.textContent = "No se pudieron cargar las notificaciones.";
+      return;
+    }
+    const { notificaciones, resumen: conteo } = await res.json();
+
+    resumen.replaceChildren(
+      ...Object.entries(conteo as Record<string, number>).map(([e, n]) =>
+        celda(`${ESTADOS[e] ?? e}: ${n}`),
+      ),
+    );
+    if (!notificaciones.length) {
+      msg.textContent = "No hay notificaciones.";
+      return;
+    }
+    msg.hidden = true;
+
+    for (const n of notificaciones) {
+      const f = document.createElement("div");
+      f.className = "fila";
+      f.append(celda(cuando(n.enviado_at ?? n.created_at)));
+
+      const res = document.createElement("span");
+      if (n.reserva_id) {
+        const a = document.createElement("a");
+        a.href = `/reservas/${n.reserva_id}`;
+        a.textContent = n.reserva_codigo ?? `#${n.reserva_id}`;
+        res.append(a);
+      } else res.textContent = "—";
+      f.append(res);
+
+      f.append(celda(EVENTOS[n.evento] ?? n.evento), celda(n.destinatario));
+      const clase =
+        n.estado === "enviado"
+          ? "ok"
+          : n.estado === "fallido"
+            ? "mal"
+            : "apagado";
+      const extra =
+        n.estado === "enviado"
+          ? n.incluyo_voucher
+            ? " · con voucher"
+            : ""
+          : n.estado === "pendiente"
+            ? ` · ${cuando(n.programada_para)}`
+            : "";
+      f.append(celda((ESTADOS[n.estado] ?? n.estado) + extra, clase));
+
+      const acciones = document.createElement("span");
+      if (puedeGestionar()) {
+        const boton = (txt: string, tipo: "reintentar" | "cancelar") => {
+          const b = document.createElement("button");
+          b.type = "button";
+          b.textContent = txt;
+          b.addEventListener("click", () => accion(n.id, tipo));
+          return b;
+        };
+        if (n.estado === "pendiente")
+          acciones.append(boton("Cancelar", "cancelar"));
+        else if (["fallido", "cancelado", "enviado"].includes(n.estado))
+          acciones.append(
+            boton(
+              n.estado === "enviado" ? "Reenviar" : "Reintentar",
+              "reintentar",
+            ),
+          );
+      }
+      f.append(acciones);
+      if (n.ultimo_error && n.estado !== "enviado")
+        f.append(
+          celda(
+            `Error (intento ${n.intentos}): ${n.ultimo_error}`,
+            "error-detalle",
+          ),
+        );
+      filas.append(f);
+    }
+  }
+
+  document.querySelector("#procesar")!.addEventListener("click", async () => {
+    const res = await fetch(`${API_URL}/notificaciones/procesar`, {
+      method: "POST",
+      credentials: "include",
+    }).catch(() => null);
+    const d = res ? await res.json().catch(() => ({})) : {};
+    if (!res || !res.ok) {
+      alert(d.error ?? "No se pudo procesar la cola.");
+      return;
+    }
+    const eleccion = await confirmarGuardado({
+      titulo: "Cola procesada",
+      mensaje: `Enviadas: ${d.enviados}. Con error (reintentará sola): ${d.reintentos}. Fallidas: ${d.fallidos}. Solo se procesan las que ya les toca y con el interruptor de correos encendido.`,
+      volverHref: "/",
+      volverTexto: "Ir al inicio",
+      seguirTexto: "Ver la lista",
+    });
+    if (eleccion === "seguir") cargar();
+  });
+
+  fEstado.addEventListener("change", cargar);
+  document.addEventListener("auth-ready", (e) => {
+    usuario = (e as CustomEvent).detail.usuario;
+    cargar();
+  });
+</script>

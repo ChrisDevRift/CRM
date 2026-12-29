@@ -1,29 +1,56 @@
 ---
-import AppLayout from '../../layouts/AppLayout.astro';
+// panel/src/pages/clientes/%5Bid%5D.astro
+import AppLayout from "../../layouts/AppLayout.astro";
 
 const { id } = Astro.params;
 ---
+
 <AppLayout title="Cliente">
   <div id="cl-root" data-id={id}>
-    <p id="cl-msg" class="muted">Cargando…</p>
+    <p id="cl-msg" class="muted">
+      Cargando…
+    </p>
 
     <div id="cl-detalle" hidden>
-      <a class="volver" href="/clientes">← Clientes</a>
+      <a class="volver" href="/clientes">
+        ← Clientes
+      </a>
       <h1 id="cl-titulo"></h1>
 
       <dl class="resumen">
-        <div><dt>Reservas</dt><dd id="cl-reservas"></dd></div>
-        <div><dt>Total (USD)</dt><dd id="cl-total"></dd></div>
-        <div><dt>Último servicio</dt><dd id="cl-ultimo"></dd></div>
-        <div><dt>Cliente desde</dt><dd id="cl-alta"></dd></div>
+        <div>
+          <dt>Reservas</dt>
+          <dd id="cl-reservas"></dd>
+        </div>
+        <div>
+          <dt>Total vendido</dt>
+          <dd id="cl-total"></dd>
+        </div>
+        <div>
+          <dt>Último servicio</dt>
+          <dd id="cl-ultimo"></dd>
+        </div>
+        <div>
+          <dt>Cliente desde</dt>
+          <dd id="cl-alta"></dd>
+        </div>
       </dl>
 
       <form id="cl-form" class="form">
         <h2>Datos</h2>
         <div class="rejilla">
-          <label class="campo"><span>Nombre</span><input name="nombre" required /></label>
-          <label class="campo"><span>Correo</span><input name="email" type="email" /></label>
-          <label class="campo"><span>Teléfono</span><input name="telefono" type="tel" /></label>
+          <label class="campo">
+            <span>Nombre</span>
+            <input name="nombre" required />
+          </label>
+          <label class="campo">
+            <span>Correo</span>
+            <input name="email" type="email" />
+          </label>
+          <label class="campo">
+            <span>Teléfono (con lada, ej. +52 998 123 4567)</span>
+            <input name="telefono" type="tel" placeholder="+52 998 123 4567" />
+          </label>
           <label class="campo">
             <span>Idioma preferido</span>
             <select name="idioma_preferido">
@@ -32,24 +59,87 @@ const { id } = Astro.params;
             </select>
           </label>
           <label class="campo campo--ancho">
-            <span>Notas internas (el cliente no las ve)</span>
+            <span>
+              Notas internas (solo datos puntuales; los cambios quedan en el
+              historial)
+            </span>
             <textarea name="notas_internas" rows="3"></textarea>
           </label>
         </div>
         <p id="cl-error" class="error" role="alert" hidden></p>
         <div class="acciones">
-          <button type="submit" id="cl-guardar">Guardar</button>
+          <button type="submit" id="cl-guardar">
+            Guardar
+          </button>
           <span id="cl-ok" class="muted"></span>
         </div>
       </form>
+      <section class="contactos">
+        <h2>Otros medios de contacto</h2>
+        <p class="muted">
+          Correos y teléfonos adicionales de este cliente (por ejemplo, los de
+          un duplicado fusionado). Los de arriba son los principales.
+        </p>
+        <div class="contactos__grupo">
+          <h3>Otros correos</h3>
+          <div id="ct-correos"></div>
+          <div class="ct-agregar" hidden>
+            <input
+              id="ct-nuevo-correo"
+              type="email"
+              placeholder="correo@ejemplo.com"
+            />
+            <button type="button" id="ct-add-correo">
+              Agregar
+            </button>
+          </div>
+        </div>
+        <div class="contactos__grupo">
+          <h3>Otros teléfonos</h3>
+          <div id="ct-telefonos"></div>
+          <div class="ct-agregar" hidden>
+            <input
+              id="ct-nuevo-telefono"
+              type="tel"
+              placeholder="+52 998 123 4567"
+            />
+            <button type="button" id="ct-add-telefono">
+              Agregar
+            </button>
+          </div>
+        </div>
+      </section>
+      <section class="fusion">
+        <h2>Fusionar con otro cliente</h2>
+        <p class="muted">
+          Busca al duplicado. Sus reservas y comentarios pasan a este cliente y
+          el duplicado se elimina. No se puede deshacer.
+        </p>
 
+        <input
+          id="fu-q"
+          type="search"
+          placeholder="Nombre, correo o teléfono del duplicado"
+        />
+        <div id="fu-res"></div>
+      </section>
+      <section class="historial-cl">
+        <h2>Historial del cliente</h2>
+        <ol id="cl-historial"></ol>
+      </section>
       <section class="historial">
         <h2>Reservas</h2>
         <div class="lista">
           <div class="fila fila--header">
-            <span>Código</span><span>Servicio</span><span>Tipo</span><span>Estado</span><span class="fila__num">Monto</span>
+            <span>Código</span>
+            <span>Servicio</span>
+            <span>Tipo</span>
+            <span>Estado</span>
+            <span class="fila__num">Monto</span>
           </div>
-          <p id="cl-sin-reservas" class="muted" hidden>Este cliente no tiene reservas.</p>
+          <p id="cl-sin-reservas" class="muted" hidden>
+            Este cliente no tiene reservas.
+          </p>
           <div id="cl-reservas-filas"></div>
         </div>
       </section>
@@ -229,7 +319,132 @@ const { id } = Astro.params;
     text-overflow: ellipsis;
     white-space: nowrap;
   }
-
+  .lista :global(.fila__estado--nueva) {
+    color: var(--text);
+    font-weight: 700;
+  }
+  .lista :global(.fila__estado--nueva)::before {
+    content: "● ";
+    color: var(--accent);
+  }
+  .fusion {
+    border-top: 1px solid var(--border);
+    padding-top: 24px;
+    margin-bottom: 32px;
+    max-width: 720px;
+  }
+  .fusion input {
+    width: 100%;
+    background: var(--surface);
+    border: 1px solid var(--border);
+    color: var(--text);
+    border-radius: var(--radius);
+    padding: 8px 10px;
+    font-size: 0.9rem;
+    margin-top: 8px;
+  }
+  .fusion :global(.fu-fila) {
+    display: flex;
+    gap: 12px;
+    justify-content: space-between;
+    align-items: center;
+    padding: 8px 0;
+    border-bottom: 1px solid var(--border);
+    font-size: 0.9rem;
+  }
+  .fusion :global(button) {
+    background: var(--accent);
+    color: var(--on-accent);
+    border: none;
+    border-radius: var(--radius);
+    padding: 6px 14px;
+    font-weight: 600;
+    cursor: pointer;
+    font-size: 0.85rem;
+  }
+  .contactos,
+  .historial-cl {
+    border-top: 1px solid var(--border);
+    padding-top: 24px;
+    margin-bottom: 32px;
+    max-width: 720px;
+  }
+  .contactos h3 {
+    font-size: 0.85rem;
+    font-weight: 600;
+    margin: 14px 0 6px;
+  }
+  .contactos :global(.ct-fila) {
+    display: flex;
+    gap: 12px;
+    align-items: center;
+    padding: 6px 0;
+    border-bottom: 1px solid var(--border);
+    font-size: 0.9rem;
+  }
+  .contactos :global(.ct-fila span:first-child) {
+    flex: 1;
+    overflow-wrap: anywhere;
+  }
+  .contactos :global(.mini) {
+    background: none;
+    border: none;
+    color: var(--text-muted);
+    font-size: 0.8rem;
+    cursor: pointer;
+    text-decoration: underline;
+    padding: 0;
+  }
+  .contactos :global(.mini:hover) {
+    color: var(--accent);
+  }
+  .ct-agregar {
+    display: flex;
+    gap: 8px;
+    margin-top: 8px;
+  }
+  .ct-agregar input {
+    flex: 1;
+    background: var(--surface);
+    border: 1px solid var(--border);
+    color: var(--text);
+    border-radius: var(--radius);
+    padding: 8px 10px;
+    font-size: 0.9rem;
+  }
+  .ct-agregar button {
+    background: var(--accent);
+    color: var(--on-accent);
+    border: none;
+    border-radius: var(--radius);
+    padding: 8px 16px;
+    font-weight: 600;
+    cursor: pointer;
+    font-size: 0.85rem;
+  }
+  .historial-cl ol {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+    font-size: 0.9rem;
+  }
+  .historial-cl :global(.ev__meta) {
+    color: var(--text-muted);
+    font-size: 0.8rem;
+    display: block;
+  }
+  .historial-cl :global(.ev__linea) {
+    display: block;
+  }
+  .resumen dd :global(small) {
+    display: block;
+    font-size: 0.75rem;
+    font-weight: 400;
+    color: var(--text-muted);
+  }
   @media (max-width: 700px) {
     .resumen {
       grid-template-columns: repeat(2, 1fr);
@@ -242,107 +457,396 @@ const { id } = Astro.params;
 </style>
 
 <script>
-  import { API_URL } from '../../lib/api';
-  import { ESTADO_LABELS, TIPO_VIAJE_LABELS, formatearMonto } from '../../lib/labels';
+  import { API_URL } from "../../lib/api";
+  import {
+    ESTADO_LABELS,
+    TIPO_VIAJE_LABELS,
+    formatearMonto,
+    formatearHora,
+  } from "../../lib/labels";
+  import { confirmarGuardado } from "../../lib/aviso";
 
-  const id = document.querySelector<HTMLDivElement>('#cl-root')!.dataset.id;
+  const id = document.querySelector<HTMLDivElement>("#cl-root")!.dataset.id;
   const el = (s: string) => document.querySelector<HTMLElement>(s)!;
-  const form = document.querySelector<HTMLFormElement>('#cl-form')!;
-  const campo = (n: string) => form.elements.namedItem(n) as HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement;
-  const CAMPOS = ['nombre', 'email', 'telefono', 'idioma_preferido', 'notas_internas'];
+  const form = document.querySelector<HTMLFormElement>("#cl-form")!;
+  const campo = (n: string) =>
+    form.elements.namedItem(n) as
+      HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement;
+  const CAMPOS = [
+    "nombre",
+    "email",
+    "telefono",
+    "idioma_preferido",
+    "notas_internas",
+  ];
 
   let inicial: Record<string, string> = {};
+  let usuario: { rol: string; permisos?: string[] } | null = null;
+  const puede = (p: string) =>
+    !!usuario &&
+    (usuario.rol === "admin" || (usuario.permisos ?? []).includes(p));
 
-  function celda(texto: string, clase = ''): HTMLSpanElement {
-    const s = document.createElement('span');
+  const cuando = (s: string) =>
+    new Date(s.replace(" ", "T") + "Z").toLocaleString("es-MX", {
+      timeZone: "America/Cancun",
+      dateStyle: "medium",
+      timeStyle: "short",
+    });
+
+  function pintarTotales(resumen: {
+    totales: Record<string, number>;
+    estimado_usd: number;
+  }) {
+    const caja = el("#cl-total");
+    caja.replaceChildren();
+    const monedas = Object.entries(resumen.totales).filter(([, v]) => v > 0);
+    if (!monedas.length) {
+      caja.textContent = "—";
+      return;
+    }
+    for (const [m, v] of monedas) {
+      const d = document.createElement("div");
+      d.textContent = `${formatearMonto(v, m)} ${m}`;
+      caja.append(d);
+    }
+    // El estimado solo se muestra si hay algo que convertir.
+    if (monedas.length > 1 || monedas[0][0] !== "USD") {
+      const s = document.createElement("small");
+      s.textContent = `≈ ${formatearMonto(resumen.estimado_usd, "USD")} USD (estimado, tipo de cambio de Configuración)`;
+      caja.append(s);
+    }
+  }
+
+  function botonMini(texto: string, accion: () => void) {
+    const b = document.createElement("button");
+    b.type = "button";
+    b.className = "mini";
+    b.textContent = texto;
+    b.addEventListener("click", accion);
+    return b;
+  }
+
+  async function contacto(metodo: string, ruta: string, cuerpo?: unknown) {
+    const res = await fetch(
+      `${API_URL}/clientes/${id}/contactos${ruta ? "/" + ruta : ""}`,
+      {
+        method: metodo,
+        credentials: "include",
+        headers: { "Content-Type": "application/json" },
+        body: cuerpo ? JSON.stringify(cuerpo) : undefined,
+      },
+    ).catch(() => null);
+    if (res && res.status === 401) {
+      window.location.href = "/login";
+      return false;
+    }
+    const data = res ? await res.json().catch(() => ({})) : {};
+    if (!res || !res.ok) {
+      alert(data.error ?? "No se pudo completar.");
+      return false;
+    }
+    await cargar();
+    return true;
+  }
+
+  function pintarLista(
+    sel: string,
+    tipo: "correo" | "telefono",
+    items: { id: number; valor: string }[],
+  ) {
+    const caja = el(sel);
+    caja.replaceChildren();
+    if (!items.length) {
+      caja.append(celda("Ninguno", "muted"));
+      return;
+    }
+    for (const it of items) {
+      const fila = document.createElement("div");
+      fila.className = "ct-fila";
+      fila.append(celda(it.valor));
+      if (puede("clientes.editar")) {
+        fila.append(
+          botonMini("Hacer principal", () =>
+            contacto("POST", `${tipo}/${it.id}/principal`),
+          ),
+          botonMini("Quitar", () => {
+            if (confirm(`¿Quitar ${it.valor}?`))
+              contacto("DELETE", `${tipo}/${it.id}`);
+          }),
+        );
+      }
+      caja.append(fila);
+    }
+  }
+
+  const CAMPO_CLIENTE: Record<string, string> = {
+    nombre: "Nombre",
+    email: "Correo",
+    telefono: "Teléfono",
+    idioma_preferido: "Idioma preferido",
+    notas_internas: "Notas internas",
+  };
+  const v = (x: unknown) =>
+    x === null || x === undefined || x === "" ? "—" : String(x);
+
+  function lineasCliente(e: { tipo: string; detalle: any }): string[] {
+    const d = e.detalle ?? {};
+    if (e.tipo === "editado")
+      return Object.entries(
+        d as Record<string, { antes: unknown; despues: unknown }>,
+      ).map(
+        ([campo, c]) =>
+          `${CAMPO_CLIENTE[campo] ?? campo}: ${v(c.antes)} → ${v(c.despues)}`,
+      );
+    if (e.tipo === "contacto") {
+      const que = d.tipo === "correo" ? "correo" : "teléfono";
+      if (d.accion === "principal")
+        return [
+          `${que[0].toUpperCase() + que.slice(1)} principal: ${v(d.anterior)} → ${v(d.valor)} (el anterior quedó en «otros»)`,
+        ];
+      return [
+        `${d.accion === "agregó" ? "Agregó" : "Quitó"} ${que} alterno: ${v(d.valor)}`,
+      ];
+    }
+    if (e.tipo === "fusion") {
+      const o = d.origen ?? {};
+      const datos = [o.email, o.telefono].filter(Boolean).join(", ");
+      return [
+        `Fusionó a «${v(o.nombre)}»${datos ? ` (${datos})` : ""} · ${d.reservas ?? 0} reservas pasaron a este cliente`,
+      ];
+    }
+    return [e.tipo];
+  }
+
+  async function cargarHistorialCliente() {
+    const res = await fetch(`${API_URL}/clientes/${id}/eventos`, {
+      credentials: "include",
+    });
+    if (!res.ok) return;
+    const { eventos } = await res.json();
+    const lista = el("#cl-historial");
+    lista.replaceChildren();
+    if (!eventos.length) {
+      const li = document.createElement("li");
+      li.className = "muted";
+      li.textContent = "Sin cambios registrados.";
+      lista.append(li);
+      return;
+    }
+    for (const e of eventos) {
+      const li = document.createElement("li");
+      const meta = document.createElement("span");
+      meta.className = "ev__meta";
+      meta.textContent = `${cuando(e.created_at)} · ${e.usuario ?? "Sistema"}`;
+      li.append(meta);
+      for (const l of lineasCliente(e)) {
+        const p = document.createElement("span");
+        p.className = "ev__linea";
+        p.textContent = l;
+        li.append(p);
+      }
+      lista.append(li);
+    }
+  }
+
+  for (const tipo of ["correo", "telefono"] as const) {
+    const input = document.querySelector<HTMLInputElement>(
+      `#ct-nuevo-${tipo}`,
+    )!;
+    const agregar = async () => {
+      const valor = input.value.trim();
+      if (valor && (await contacto("POST", "", { tipo, valor })))
+        input.value = "";
+    };
+    document
+      .querySelector(`#ct-add-${tipo}`)!
+      .addEventListener("click", agregar);
+    input.addEventListener("keydown", (e) => {
+      if (e.key === "Enter") {
+        e.preventDefault();
+        agregar();
+      }
+    });
+  }
+  function celda(texto: string, clase = ""): HTMLSpanElement {
+    const s = document.createElement("span");
     s.textContent = texto;
     if (clase) s.className = clase;
     return s;
   }
 
   async function cargar() {
-    const res = await fetch(`${API_URL}/clientes/${id}`, { credentials: 'include' });
+    const res = await fetch(`${API_URL}/clientes/${id}`, {
+      credentials: "include",
+    });
     if (res.status === 401) {
-      window.location.href = '/login';
+      window.location.href = "/login";
       return;
     }
     if (!res.ok) {
-      el('#cl-msg').textContent = 'No se encontró el cliente.';
+      el("#cl-msg").textContent = "No se encontró el cliente.";
       return;
     }
 
-    const { cliente, resumen, reservas } = await res.json();
+    const { cliente, resumen, reservas, correos, telefonos } = await res.json();
+    pintarLista(
+      "#ct-correos",
+      "correo",
+      (correos ?? []).map((x: { id: number; email: string }) => ({
+        id: x.id,
+        valor: x.email,
+      })),
+    );
+    pintarLista(
+      "#ct-telefonos",
+      "telefono",
+      (telefonos ?? []).map((x: { id: number; telefono: string }) => ({
+        id: x.id,
+        valor: x.telefono,
+      })),
+    );
+    document.querySelectorAll<HTMLElement>(".ct-agregar").forEach((x) => {
+      x.hidden = !puede("clientes.editar");
+    });
 
-    el('#cl-titulo').textContent = cliente.nombre;
-    el('#cl-reservas').textContent = String(resumen.reservas);
-    el('#cl-total').textContent = resumen.total_usd ? formatearMonto(resumen.total_usd, 'USD') : '—';
-    el('#cl-ultimo').textContent = resumen.ultimo_servicio ?? '—';
-    el('#cl-alta').textContent = String(cliente.fecha_alta).slice(0, 10);
+    el("#cl-titulo").textContent = cliente.nombre;
+    el("#cl-reservas").textContent = String(resumen.reservas);
+    pintarTotales(resumen);
+    el("#cl-ultimo").textContent = resumen.ultimo_servicio ?? "—";
+    el("#cl-alta").textContent = String(cliente.fecha_alta).slice(0, 10);
 
-    for (const c of CAMPOS) campo(c).value = cliente[c] ?? '';
+    for (const c of CAMPOS) campo(c).value = cliente[c] ?? "";
     inicial = Object.fromEntries(CAMPOS.map((c) => [c, campo(c).value]));
 
-    const filas = el('#cl-reservas-filas');
+    const filas = el("#cl-reservas-filas");
     filas.replaceChildren();
-    el('#cl-sin-reservas').hidden = reservas.length > 0;
+    el("#cl-sin-reservas").hidden = reservas.length > 0;
     for (const r of reservas) {
-      const a = document.createElement('a');
-      a.className = 'fila';
+      const a = document.createElement("a");
+      a.className = "fila";
       a.href = `/reservas/${r.id}`;
       a.append(
         celda(r.codigo),
-        celda(`${r.fecha_servicio} · ${r.hora_servicio}`),
+        celda(`${r.fecha_servicio} · ${formatearHora(r.hora_servicio)}`),
         celda(TIPO_VIAJE_LABELS[r.tipo_viaje] ?? r.tipo_viaje),
         celda(ESTADO_LABELS[r.estado] ?? r.estado, `fila__estado--${r.estado}`),
-        celda(formatearMonto(r.monto, r.moneda), 'fila__num'),
+        celda(formatearMonto(r.monto, r.moneda), "fila__num"),
       );
       filas.append(a);
     }
-
-    el('#cl-msg').hidden = true;
-    el('#cl-detalle').hidden = false;
+    cargarHistorialCliente();
+    el("#cl-msg").hidden = true;
+    el("#cl-detalle").hidden = false;
   }
 
-  document.addEventListener('auth-ready', cargar);
+  document.addEventListener("auth-ready", (e) => {
+    usuario = (e as CustomEvent).detail.usuario;
+    cargar();
+  });
 
-  form.addEventListener('submit', async (e) => {
+  form.addEventListener("submit", async (e) => {
     e.preventDefault();
-    const errorEl = el('#cl-error');
-    const ok = el('#cl-ok');
+    const errorEl = el("#cl-error");
+    const ok = el("#cl-ok");
     errorEl.hidden = true;
-    ok.textContent = '';
+    ok.textContent = "";
 
     // Solo se manda lo que cambió.
     const cambios: Record<string, string> = {};
-    for (const c of CAMPOS) if (campo(c).value.trim() !== inicial[c].trim()) cambios[c] = campo(c).value.trim();
+    for (const c of CAMPOS)
+      if (campo(c).value.trim() !== inicial[c].trim())
+        cambios[c] = campo(c).value.trim();
     if (!Object.keys(cambios).length) {
-      ok.textContent = 'Sin cambios.';
+      ok.textContent = "Sin cambios.";
       return;
     }
 
-    const boton = el('#cl-guardar') as HTMLButtonElement;
+    const boton = el("#cl-guardar") as HTMLButtonElement;
     boton.disabled = true;
     const res = await fetch(`${API_URL}/clientes/${id}`, {
-      method: 'PATCH',
-      credentials: 'include',
-      headers: { 'Content-Type': 'application/json' },
+      method: "PATCH",
+      credentials: "include",
+      headers: { "Content-Type": "application/json" },
       body: JSON.stringify(cambios),
     }).catch(() => null);
     boton.disabled = false;
 
     if (res && res.status === 401) {
-      window.location.href = '/login';
+      window.location.href = "/login";
       return;
     }
     const data = res ? await res.json().catch(() => ({})) : {};
     if (!res || !res.ok) {
-      errorEl.textContent = data.error ?? 'No se pudo guardar. Intenta de nuevo.';
+      errorEl.textContent =
+        data.error ?? "No se pudo guardar. Intenta de nuevo.";
       errorEl.hidden = false;
       return;
     }
 
     inicial = { ...inicial, ...cambios };
-    if (cambios.nombre) el('#cl-titulo').textContent = cambios.nombre;
-    ok.textContent = 'Guardado.';
+    if (cambios.nombre) el("#cl-titulo").textContent = cambios.nombre;
+    ok.textContent = "";
+    await confirmarGuardado({
+      mensaje: "Los datos del cliente se guardaron correctamente.",
+      volverHref: "/clientes",
+      volverTexto: "Volver a Clientes",
+      seguirTexto: "Seguir editando",
+    });
+  });
+  // ── Fusionar con otro cliente ──
+  const fuQ = document.querySelector<HTMLInputElement>("#fu-q")!;
+  const fuRes = el("#fu-res");
+  let fuEspera: ReturnType<typeof setTimeout>;
+
+  async function fusionar(origenId: number, nombre: string) {
+    if (
+      !confirm(
+        `Se eliminará a «${nombre}» y todo pasará a este cliente. No se puede deshacer. ¿Continuar?`,
+      )
+    )
+      return;
+    const res = await fetch(`${API_URL}/clientes/${id}/fusionar`, {
+      method: "POST",
+      credentials: "include",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ origen_id: origenId }),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      alert(data.error ?? "No se pudo fusionar.");
+      return;
+    }
+    fuQ.value = "";
+    fuRes.replaceChildren();
+    await cargar();
+  }
+
+  async function buscarDup() {
+    fuRes.replaceChildren();
+    const q = fuQ.value.trim();
+    if (q.length < 2) return;
+    const res = await fetch(
+      `${API_URL}/clientes?q=${encodeURIComponent(q)}&limit=8`,
+      { credentials: "include" },
+    );
+    if (!res.ok) return;
+    const { clientes } = await res.json();
+    for (const c of clientes) {
+      if (String(c.id) === id) continue;
+      const fila = document.createElement("div");
+      fila.className = "fu-fila";
+      const t = document.createElement("span");
+      t.textContent = `${c.nombre} · ${c.email ?? "sin correo"} · ${c.telefono ?? "sin teléfono"} · ${c.reservas} reservas`;
+      const b = document.createElement("button");
+      b.type = "button";
+      b.textContent = "Fusionar en este cliente";
+      b.addEventListener("click", () => fusionar(c.id, c.nombre));
+      fila.append(t, b);
+      fuRes.append(fila);
+    }
+  }
+  fuQ.addEventListener("input", () => {
+    clearTimeout(fuEspera);
+    fuEspera = setTimeout(buscarDup, 300);
   });
 </script>

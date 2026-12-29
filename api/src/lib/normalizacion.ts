@@ -1,3 +1,4 @@
+// api/src/lib/normalizacion.ts
 // Normaliza los valores "crudos" que manda el worker de pagos (los mismos
 // que hoy le llegan a Apps Script) al vocabulario limpio que usa el CRM.
 // Esta es la única capa que necesita conocer el formato del payload viejo —
@@ -35,7 +36,12 @@ function separarCantidad(raw: unknown): { cantidad: number; texto: string } {
 
 /** Devuelve un id válido de la tabla `vehiculo`; si no matchea, 'custom'. */
 export function normalizarVehiculo(raw: unknown): string {
-  return VEH_MAP[separarCantidad(raw).texto.trim().toUpperCase()] || "custom";
+  // El worker puede añadir la tarifa al nombre: "LUXURY VIP · Premium"
+  const nombre = separarCantidad(raw).texto.replace(
+    /\s*·\s*(premium|economy)\s*$/i,
+    "",
+  );
+  return VEH_MAP[nombre.trim().toUpperCase()] || "custom";
 }
 
 /** Cuántos vehículos pidió la reserva (1 si el texto no trae "N × ..."). */
@@ -112,4 +118,10 @@ export function registroAUtc(raw: unknown): string | null {
   return Number.isFinite(ms)
     ? new Date(ms).toISOString().slice(0, 19).replace("T", " ")
     : null;
+}
+
+/** "$1961 MXN" → 'MXN', "$281 USD" → 'USD'. Sin moneda reconocible se asume USD (así se cotiza el negocio). */
+export function normalizarMoneda(raw: unknown): "USD" | "MXN" | "CAD" {
+  const m = /\b(USD|MXN|CAD)\b/i.exec(String(raw ?? ""));
+  return m ? (m[1].toUpperCase() as "USD" | "MXN" | "CAD") : "USD";
 }

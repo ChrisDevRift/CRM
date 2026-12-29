@@ -1,0 +1,166 @@
+---
+// panel/src/pages/operacion/index.astro
+import AppLayout from "../../layouts/AppLayout.astro";
+---
+
+<AppLayout title="Operación">
+  <h1>Operación</h1>
+  <p class="muted">
+    Choferes y unidades que se asignan a los servicios. La asignación se hace
+    desde cada reserva.
+  </p>
+  <p id="op-msg" class="muted">Cargando…</p>
+
+  <div id="op-contenido" hidden>
+    <section class="cat">
+      <h2>Choferes</h2>
+      <div id="lista-chofer"></div>
+      <p id="err-chofer" class="error" role="alert" hidden></p>
+    </section>
+    <section class="cat">
+      <h2>Unidades</h2>
+      <p class="muted">
+        La unidad es el vehículo físico (por ejemplo «Suburban 2»). La categoría
+        indica de qué tipo es.
+      </p>
+      <div id="lista-unidad"></div>
+      <p id="err-unidad" class="error" role="alert" hidden></p>
+    </section>
+  </div>
+</AppLayout>
+
+<style>
+  h1 { font-size: 1.5rem; font-weight: 600; margin: 0 0 8px; }
+  h2 { font-size: 1rem; font-weight: 600; margin: 0 0 8px; }
+  .muted { color: var(--text-muted); font-size: 0.9rem; }
+  .cat { border-top: 1px solid var(--border); padding-top: 20px; margin-top: 28px; max-width: 860px; }
+  .error { color: var(--error); font-size: 0.9rem; }
+  .cat :global(.cat-fila) { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; padding: 8px 0; border-bottom: 1px solid var(--border); }
+  .cat :global(.cat-fila--inactivo) { opacity: 0.55; }
+  .cat :global(.cat-fila input:not([type="checkbox"])),
+  .cat :global(.cat-fila select) { background: var(--surface); border: 1px solid var(--border); color: var(--text); border-radius: var(--radius); padding: 7px 9px; font-family: var(--font-body); font-size: 0.9rem; flex: 1 1 160px; min-width: 0; }
+  .cat :global(.cat-fila label) { font-size: 0.85rem; color: var(--text-muted); display: flex; align-items: center; gap: 4px; }
+  .cat :global(.cat-fila button) { background: var(--accent); color: var(--on-accent); border: none; border-radius: var(--radius); padding: 7px 16px; font-weight: 600; font-size: 0.85rem; cursor: pointer; }
+  .cat :global(.cat-fila small) { color: var(--text-muted); font-size: 0.78rem; }
+</style>
+
+<script>
+  import { API_URL } from "../../lib/api";
+
+  type Item = {
+    id: number; nombre: string; telefono?: string | null; placas?: string | null;
+    vehiculo_id?: string | null; activo: number; servicios: number;
+  };
+  type Campo = { k: string; ph?: string; tipo?: string; select?: boolean };
+  type Tipo = "chofer" | "unidad";
+  const CONF: Record<Tipo, { ruta: string; campos: Campo[] }> = {
+    chofer: {
+      ruta: "choferes",
+      campos: [
+        { k: "nombre", ph: "Nombre" },
+        { k: "telefono", ph: "+52 998 123 4567", tipo: "tel" },
+      ],
+    },
+    unidad: {
+      ruta: "unidades",
+      campos: [
+        { k: "nombre", ph: "Nombre (ej. Suburban 2)" },
+        { k: "placas", ph: "Placas" },
+        { k: "vehiculo_id", select: true },
+      ],
+    },
+  };
+
+  const el = (s: string) => document.querySelector<HTMLElement>(s)!;
+  let usuario: { rol: string; permisos?: string[] } | null = null;
+  const puedeEditar = () =>
+    !!usuario && (usuario.rol === "admin" || (usuario.permisos ?? []).includes("reservas.editar"));
+  let vehiculos: { id: string; label: string }[] = [];
+
+  function fila(tipo: Tipo, it: Item | null): HTMLElement {
+    const f = document.createElement("div");
+    f.className = "cat-fila" + (it && !it.activo ? " cat-fila--inactivo" : "");
+    const controles: Record<string, HTMLInputElement | HTMLSelectElement> = {};
+    for (const c of CONF[tipo].campos) {
+      let ctl: HTMLInputElement | HTMLSelectElement;
+      if (c.select) {
+        const s = document.createElement("select");
+        s.append(new Option("Categoría…", ""));
+        for (const v of vehiculos) s.append(new Option(v.label, v.id));
+        ctl = s;
+      } else {
+        const i = document.createElement("input");
+        i.type = c.tipo ?? "text";
+        i.placeholder = c.ph ?? "";
+        ctl = i;
+      }
+      ctl.value = String((it as Record<string, unknown> | null)?.[c.k] ?? "");
+      ctl.disabled = !puedeEditar();
+      controles[c.k] = ctl;
+      f.append(ctl);
+    }
+    let activo: HTMLInputElement | null = null;
+    if (it) {
+      const l = document.createElement("label");
+      activo = document.createElement("input");
+      activo.type = "checkbox";
+      activo.checked = it.activo === 1;
+      activo.disabled = !puedeEditar();
+      l.append(activo, document.createTextNode("Activo"));
+      f.append(l);
+      const n = document.createElement("small");
+      n.textContent = `${it.servicios} asignaciones`;
+      f.append(n);
+    }
+    if (puedeEditar()) {
+      const b = document.createElement("button");
+      b.type = "button";
+      b.textContent = it ? "Guardar" : "Agregar";
+      b.addEventListener("click", async () => {
+        const err = el(`#err-${tipo}`);
+        err.hidden = true;
+        const cuerpo: Record<string, unknown> = {};
+        for (const [k, ctl] of Object.entries(controles)) cuerpo[k] = ctl.value;
+        if (activo) cuerpo.activo = activo.checked;
+        const res = await fetch(
+          `${API_URL}/operacion/${CONF[tipo].ruta}${it ? "/" + it.id : ""}`,
+          {
+            method: it ? "PATCH" : "POST",
+            credentials: "include",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify(cuerpo),
+          },
+        ).catch(() => null);
+        if (res && res.status === 401) { window.location.href = "/login"; return; }
+        const data = res ? await res.json().catch(() => ({})) : {};
+        if (!res || !res.ok) {
+          err.textContent = data.error ?? "No se pudo guardar.";
+          err.hidden = false;
+          return;
+        }
+        await cargarLista(tipo);
+      });
+      f.append(b);
+    }
+    return f;
+  }
+
+  async function cargarLista(tipo: Tipo) {
+    const res = await fetch(`${API_URL}/operacion/${CONF[tipo].ruta}?todos=1`, { credentials: "include" });
+    if (res.status === 401) { window.location.href = "/login"; return; }
+    if (!res.ok) { el("#op-msg").textContent = "No se pudo cargar."; return; }
+    const { items }: { items: Item[] } = await res.json();
+    const caja = el(`#lista-${tipo}`);
+    caja.replaceChildren(...items.map((it) => fila(tipo, it)));
+    if (puedeEditar()) caja.append(fila(tipo, null));
+  }
+
+  document.addEventListener("auth-ready", async (e) => {
+    usuario = (e as CustomEvent).detail.usuario;
+    const rc = await fetch(`${API_URL}/catalogos`, { credentials: "include" });
+    if (rc.ok) vehiculos = (await rc.json()).vehiculos;
+    await Promise.all([cargarLista("chofer"), cargarLista("unidad")]);
+    el("#op-msg").hidden = true;
+    el("#op-contenido").hidden = false;
+  });
+</script>

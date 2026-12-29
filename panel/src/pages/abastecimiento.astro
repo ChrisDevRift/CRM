@@ -1,0 +1,228 @@
+---
+// panel/src/pages/abastecimiento.astro
+import AppLayout from '../layouts/AppLayout.astro';
+---
+<AppLayout title="Qué cargar">
+  <div class="barra">
+    <h1>Qué cargar</h1>
+    <input id="imprimir" class="sec" type="button" value="Imprimir" />
+  </div>
+  <p class="muted">Consumibles de los servicios confirmados en el rango de fechas. Por defecto, hoy y mañana.</p>
+
+  <div class="filtros">
+    <label>Desde <input id="f-desde" type="date" /></label>
+    <label>Hasta <input id="f-hasta" type="date" /></label>
+  </div>
+
+  <p id="msg" class="muted">Cargando…</p>
+
+  <section id="totales-sec" hidden>
+    <h2>Total a cargar</h2>
+    <div id="totales" class="totales"></div>
+  </section>
+
+  <section id="servicios-sec" hidden>
+    <h2>Por servicio</h2>
+    <div id="servicios"></div>
+  </section>
+</AppLayout>
+
+<style>
+  h1 {
+    font-size: 1.5rem;
+    font-weight: 600;
+    margin: 0;
+  }
+  h2 {
+    font-size: 0.95rem;
+    font-weight: 600;
+    margin: 28px 0 10px;
+  }
+  .barra {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    margin-bottom: 8px;
+  }
+  .muted {
+    color: var(--text-muted);
+    font-size: 0.9rem;
+  }
+  .sec {
+    background: transparent;
+    border: 1px solid var(--border);
+    color: var(--text);
+    border-radius: var(--radius);
+    padding: 7px 14px;
+    font-size: 0.85rem;
+    cursor: pointer;
+  }
+  .sec:hover {
+    border-color: var(--accent);
+    color: var(--accent);
+  }
+  .filtros {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 16px;
+    margin: 16px 0 8px;
+    font-size: 0.85rem;
+    color: var(--text-muted);
+  }
+  .filtros input {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    color: var(--text);
+    border-radius: var(--radius);
+    padding: 7px 10px;
+    font-family: var(--font-body);
+    font-size: 0.9rem;
+    margin-left: 6px;
+  }
+  .totales {
+    max-width: 480px;
+  }
+  .totales :global(.fila-total) {
+    display: flex;
+    justify-content: space-between;
+    padding: 9px 4px;
+    border-bottom: 1px solid var(--border);
+    font-size: 0.95rem;
+  }
+  .totales :global(.fila-total strong) {
+    font-size: 1.05rem;
+  }
+  #servicios :global(.servicio) {
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: 12px 14px;
+    margin-bottom: 12px;
+    max-width: 720px;
+  }
+  #servicios :global(.servicio__cab) {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px 14px;
+    font-size: 0.9rem;
+    margin-bottom: 6px;
+  }
+  #servicios :global(.servicio__cab a) {
+    color: var(--accent);
+    text-decoration: none;
+  }
+  #servicios :global(.servicio__ruta) {
+    color: var(--text-muted);
+    font-size: 0.85rem;
+    margin-bottom: 8px;
+  }
+  #servicios :global(.servicio__item) {
+    font-size: 0.9rem;
+    padding: 2px 0;
+  }
+  #servicios :global(.servicio__origen) {
+    color: var(--text-muted);
+    font-size: 0.8rem;
+  }
+
+  @media print {
+    :global(.nav),
+    .filtros,
+    #imprimir {
+      display: none !important;
+    }
+    :global(.shell) {
+      display: block !important;
+    }
+  }
+</style>
+
+<script>
+  import { API_URL } from '../lib/api';
+  import { ORIGEN_ITEM_LABELS,formatearHora } from '../lib/labels';
+
+  const desde = document.querySelector<HTMLInputElement>('#f-desde')!;
+  const hasta = document.querySelector<HTMLInputElement>('#f-hasta')!;
+  const msg = document.querySelector<HTMLParagraphElement>('#msg')!;
+  const totalesSec = document.querySelector<HTMLElement>('#totales-sec')!;
+  const serviciosSec = document.querySelector<HTMLElement>('#servicios-sec')!;
+  const totales = document.querySelector<HTMLDivElement>('#totales')!;
+  const servicios = document.querySelector<HTMLDivElement>('#servicios')!;
+
+  function texto(tag: string, t: string, clase = ''): HTMLElement {
+    const e = document.createElement(tag);
+    e.textContent = t;
+    if (clase) e.className = clase;
+    return e;
+  }
+
+  async function cargar() {
+    msg.hidden = false;
+    msg.textContent = 'Cargando…';
+    totalesSec.hidden = true;
+    serviciosSec.hidden = true;
+
+    const params = new URLSearchParams();
+    if (desde.value) params.set('desde', desde.value);
+    if (hasta.value) params.set('hasta', hasta.value);
+
+    const res = await fetch(`${API_URL}/productos/abastecimiento?${params}`, { credentials: 'include' });
+    if (res.status === 401) {
+      window.location.href = '/login';
+      return;
+    }
+    if (res.status === 403) {
+      msg.textContent = 'No tienes permiso para ver esta sección.';
+      return;
+    }
+    if (!res.ok) {
+      msg.textContent = 'No se pudo cargar.';
+      return;
+    }
+    const data = await res.json();
+    desde.value = data.desde;
+    hasta.value = data.hasta;
+
+    if (!data.servicios.length) {
+      msg.textContent = 'No hay consumibles para servicios confirmados en ese rango.';
+      return;
+    }
+    msg.hidden = true;
+
+    totales.replaceChildren();
+    for (const t of data.totales) {
+      const f = document.createElement('div');
+      f.className = 'fila-total';
+      f.append(texto('span', t.nombre), texto('strong', String(t.cantidad)));
+      totales.append(f);
+    }
+
+    servicios.replaceChildren();
+    for (const s of data.servicios) {
+      const caja = document.createElement('div');
+      caja.className = 'servicio';
+      const cab = document.createElement('div');
+      cab.className = 'servicio__cab';
+      const enlace = document.createElement('a');
+      enlace.href = `/reservas/${s.reserva_id}`;
+      enlace.textContent = s.codigo;
+      cab.append(texto('strong', `${s.fecha_servicio} · ${formatearHora(s.hora_servicio)}`), enlace, texto('span', s.cliente));
+      caja.append(cab, texto('div', `${s.origen} → ${s.destino}`, 'servicio__ruta'));
+      for (const it of s.items) {
+        const linea = document.createElement('div');
+        linea.className = 'servicio__item';
+        linea.append(
+          document.createTextNode(`${it.cantidad} × ${it.nombre} `),
+          texto('span', `(${ORIGEN_ITEM_LABELS[it.origen] ?? it.origen})`, 'servicio__origen'),
+        );
+        caja.append(linea);
+      }
+      servicios.append(caja);
+    }
+    totalesSec.hidden = false;
+    serviciosSec.hidden = false;
+  }
+
+  document.addEventListener('auth-ready', cargar);
+  [desde, hasta].forEach((e) => e.addEventListener('change', cargar));
+  document.querySelector('#imprimir')!.addEventListener('click', () => window.print());
+</script>

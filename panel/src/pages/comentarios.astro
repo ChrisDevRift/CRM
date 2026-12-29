@@ -1,0 +1,330 @@
+---
+// panel/src/pages/comentarios.astro
+import AppLayout from "../layouts/AppLayout.astro";
+---
+
+<AppLayout title="Comentarios">
+  <h1>Comentarios de clientes</h1>
+  <p class="muted">
+    Opiniones recibidas tras el servicio. Solo se pueden aprobar las que el
+    cliente autorizó publicar.
+  </p>
+  <p class="muted">
+    <strong>Por moderar</strong>: el cliente ya opinó y falta tu decisión.{" "}
+    <strong>Sin responder</strong>: ya se le envió la solicitud y todavía no
+    contesta.
+  </p>
+  <div id="resumen" class="resumen"></div>
+  <div class="filtros">
+    <select id="f-estado" aria-label="Estado">
+      <option value="recibido">Por moderar</option>
+      <option value="aprobado">Aprobados</option>
+      <option value="rechazado">Rechazados</option>
+      <option value="oculto">Ocultos</option>
+      <option value="solicitado">Sin responder</option>
+      <option value="">Todos</option>
+    </select>
+  </div>
+
+  <p id="msg" class="muted">
+    Cargando…
+  </p>
+  <div id="lista"></div>
+</AppLayout>
+
+<style>
+  h1 {
+    font-size: 1.5rem;
+    font-weight: 600;
+    margin: 0 0 8px;
+  }
+  .muted {
+    color: var(--text-muted);
+    font-size: 0.9rem;
+  }
+  .resumen {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px 18px;
+    margin: 16px 0;
+    font-size: 0.9rem;
+  }
+  .filtros select {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    color: var(--text);
+    border-radius: var(--radius);
+    padding: 8px 10px;
+    font-family: var(--font-body);
+    font-size: 0.9rem;
+    margin-bottom: 18px;
+  }
+  #lista :global(.com) {
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: 14px 16px;
+    margin-bottom: 12px;
+    max-width: 760px;
+  }
+  #lista :global(.com__cab) {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px 14px;
+    align-items: baseline;
+    font-size: 0.9rem;
+  }
+  #lista :global(.estrellas) {
+    color: var(--accent);
+    letter-spacing: 2px;
+    font-size: 1.05rem;
+  }
+  #lista :global(.com__texto) {
+    margin: 10px 0;
+    white-space: pre-wrap;
+    word-break: break-word;
+  }
+  #lista :global(.com__meta) {
+    color: var(--text-muted);
+    font-size: 0.82rem;
+  }
+  #lista :global(.com__meta a) {
+    color: var(--accent);
+    text-decoration: none;
+  }
+  #lista :global(.aviso) {
+    color: var(--error);
+    font-size: 0.82rem;
+    margin-top: 6px;
+  }
+  #lista :global(.acciones) {
+    display: flex;
+    gap: 8px;
+    margin-top: 12px;
+  }
+  #lista :global(.acciones button) {
+    background: transparent;
+    border: 1px solid var(--border);
+    color: var(--text);
+    border-radius: var(--radius);
+    padding: 6px 14px;
+    font-size: 0.85rem;
+    cursor: pointer;
+  }
+  #lista :global(.acciones button.ok) {
+    background: var(--accent);
+    border-color: var(--accent);
+    color: var(--on-accent);
+    font-weight: 600;
+  }
+  #lista :global(.acciones button:disabled) {
+    opacity: 0.5;
+    cursor: default;
+  }
+  #resumen :global(.chip) {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    color: var(--text);
+    border-radius: var(--radius);
+    padding: 5px 12px;
+    font-size: 0.85rem;
+    cursor: pointer;
+  }
+  #resumen :global(.chip--on) {
+    border-color: var(--accent);
+    color: var(--accent);
+    font-weight: 600;
+  }
+</style>
+
+<script>
+  import { API_URL } from "../lib/api";
+  import { confirmarGuardado } from "../lib/aviso";
+
+  const ESTADOS: Record<string, string> = {
+    solicitado: "Sin responder",
+    recibido: "Por moderar",
+    aprobado: "Aprobados",
+    rechazado: "Rechazados",
+    oculto: "Ocultos",
+  };
+
+  const lista = document.querySelector<HTMLDivElement>("#lista")!;
+  const msg = document.querySelector<HTMLParagraphElement>("#msg")!;
+  const resumen = document.querySelector<HTMLDivElement>("#resumen")!;
+  const fEstado = document.querySelector<HTMLSelectElement>("#f-estado")!;
+
+  let usuario: { rol: string; permisos?: string[] } | null = null;
+  const puedeModerar = () =>
+    !!usuario &&
+    (usuario.rol === "admin" ||
+      (usuario.permisos ?? []).includes("comentarios.moderar"));
+
+  const cuando = (s: string | null) =>
+    s
+      ? new Date(s.replace(" ", "T") + "Z").toLocaleString("es-MX", {
+          timeZone: "America/Cancun",
+          dateStyle: "medium",
+        })
+      : "—";
+
+  function el(tag: string, texto = "", clase = ""): HTMLElement {
+    const e = document.createElement(tag);
+    if (texto) e.textContent = texto;
+    if (clase) e.className = clase;
+    return e;
+  }
+
+  async function moderar(id: number, estado: string, titulo: string) {
+    const res = await fetch(`${API_URL}/comentarios/${id}`, {
+      method: "PATCH",
+      credentials: "include",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ estado }),
+    }).catch(() => null);
+    const data = res ? await res.json().catch(() => ({})) : {};
+    if (!res || !res.ok) {
+      alert(data.error ?? "No se pudo completar la acción.");
+      return;
+    }
+    const eleccion = await confirmarGuardado({
+      titulo,
+      mensaje: "La moderación se guardó correctamente.",
+      volverHref: "/",
+      volverTexto: "Ir al inicio",
+      seguirTexto: "Seguir moderando",
+    });
+    if (eleccion === "seguir") cargar();
+  }
+
+  async function cargar() {
+    msg.hidden = false;
+    msg.textContent = "Cargando…";
+    lista.replaceChildren();
+    const params = new URLSearchParams();
+    if (fEstado.value) params.set("estado", fEstado.value);
+
+    const res = await fetch(`${API_URL}/comentarios?${params}`, {
+      credentials: "include",
+    });
+    if (res.status === 401) {
+      window.location.href = "/login";
+      return;
+    }
+    if (res.status === 403) {
+      msg.textContent = "No tienes permiso para ver los comentarios.";
+      return;
+    }
+    if (!res.ok) {
+      msg.textContent = "No se pudieron cargar los comentarios.";
+      return;
+    }
+    const {
+      comentarios,
+      resumen: conteo,
+      promedio_aprobados,
+    } = await res.json();
+
+    const ORDEN = ["recibido", "aprobado", "rechazado", "oculto", "solicitado"];
+    resumen.replaceChildren(
+      ...ORDEN.map((e) => {
+        const b = document.createElement("button");
+        b.type = "button";
+        b.className = "chip" + (fEstado.value === e ? " chip--on" : "");
+        b.textContent = `${ESTADOS[e]}: ${(conteo as Record<string, number>)[e] ?? 0}`;
+        b.addEventListener("click", () => {
+          fEstado.value = e;
+          cargar();
+        });
+        return b;
+      }),
+    );
+    if (promedio_aprobados)
+      resumen.append(
+        el("span", `Promedio de aprobados: ${promedio_aprobados} ★`),
+      );
+
+    if (!comentarios.length) {
+      msg.textContent = "No hay comentarios en esta vista.";
+      return;
+    }
+    msg.hidden = true;
+
+    for (const c of comentarios) {
+      const caja = el("div", "", "com");
+      const cab = el("div", "", "com__cab");
+      const n = c.calificacion ?? 0;
+      if (c.estado === "solicitado") {
+        cab.append(el("strong", "Esperando respuesta del cliente"));
+      } else {
+        cab.append(
+          el("span", "★".repeat(n) + "☆".repeat(5 - n), "estrellas"),
+          el("strong", c.nombre_mostrado ?? "—"),
+          el("span", ESTADOS[c.estado] ?? c.estado, "com__meta"),
+        );
+      }
+      caja.append(cab);
+      if (c.texto) caja.append(el("p", c.texto, "com__texto"));
+
+      const meta = el("div", "", "com__meta");
+      const a = document.createElement("a");
+      a.href = `/reservas/${c.reserva_id}`;
+      a.textContent = c.codigo;
+      meta.append(
+        a,
+        document.createTextNode(
+          ` · ${c.origen} → ${c.destino} · ${cuando(c.respondido_at)} · ${c.idioma.toUpperCase()}`,
+        ),
+      );
+      if (c.moderado_por)
+        meta.append(
+          document.createTextNode(` · moderado por ${c.moderado_por}`),
+        );
+      caja.append(meta);
+      if (c.estado !== "solicitado" && !c.consentimiento)
+        caja.append(
+          el(
+            "div",
+            "El cliente no autorizó publicar esta opinión (solo uso interno).",
+            "aviso",
+          ),
+        );
+
+      if (puedeModerar() && c.estado !== "solicitado") {
+        const acc = el("div", "", "acciones");
+        const boton = (
+          txt: string,
+          estado: string,
+          titulo: string,
+          ok = false,
+        ) => {
+          const b = document.createElement("button");
+          b.type = "button";
+          b.textContent = txt;
+          if (ok) b.className = "ok";
+          if (estado === "aprobado" && !c.consentimiento) b.disabled = true;
+          b.addEventListener("click", () => moderar(c.id, estado, titulo));
+          return b;
+        };
+        if (c.estado === "recibido")
+          acc.append(
+            boton("Aprobar", "aprobado", "Comentario aprobado", true),
+            boton("Rechazar", "rechazado", "Comentario rechazado"),
+          );
+        else if (c.estado === "aprobado")
+          acc.append(boton("Ocultar", "oculto", "Comentario oculto"));
+        else
+          acc.append(
+            boton("Aprobar de nuevo", "aprobado", "Comentario aprobado", true),
+          );
+        caja.append(acc);
+      }
+      lista.append(caja);
+    }
+  }
+
+  fEstado.addEventListener("change", cargar);
+  document.addEventListener("auth-ready", (e) => {
+    usuario = (e as CustomEvent).detail.usuario;
+    cargar();
+  });
+</script>

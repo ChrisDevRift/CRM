@@ -1,0 +1,156 @@
+---
+// panel/src/pages/usuarios/index.astro
+import AppLayout from '../../layouts/AppLayout.astro';
+---
+<AppLayout title="Usuarios">
+  <div class="barra">
+    <h1>Usuarios</h1>
+    <a class="nuevo" href="/usuarios/nuevo">Nuevo usuario</a>
+  </div>
+
+  <div class="lista">
+    <div class="fila fila--header">
+      <span>Nombre</span>
+      <span>Correo</span>
+      <span>Rol</span>
+      <span>Estado</span>
+      <span>Último acceso</span>
+      <span class="fila__num">Permisos</span>
+    </div>
+    <p id="lista-msg" class="muted">Cargando…</p>
+    <div id="lista-filas"></div>
+  </div>
+</AppLayout>
+
+<style>
+  .barra {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    margin-bottom: 24px;
+  }
+  .barra h1 {
+    font-size: 1.5rem;
+    font-weight: 600;
+    margin: 0;
+  }
+  .nuevo {
+    background: var(--accent);
+    color: var(--on-accent);
+    border-radius: var(--radius);
+    padding: 8px 16px;
+    font-weight: 600;
+    font-size: 0.9rem;
+    text-decoration: none;
+  }
+  .nuevo:hover {
+    background: var(--accent-hover);
+  }
+  .muted {
+    color: var(--text-muted);
+    font-size: 0.9rem;
+  }
+  .lista {
+    overflow-x: auto;
+  }
+  .lista :global(.fila) {
+    display: grid;
+    grid-template-columns: minmax(160px, 1fr) minmax(200px, 1.4fr) 90px 190px 170px 90px;
+    min-width: 900px;
+    gap: 12px;
+    align-items: center;
+    padding: 12px 4px;
+    border-bottom: 1px solid var(--border);
+    text-decoration: none;
+    color: var(--text);
+    font-size: 0.9rem;
+  }
+  .lista :global(a.fila:hover) {
+    background: var(--surface);
+  }
+  .lista :global(.fila--header) {
+    color: var(--text-muted);
+    font-size: 0.8rem;
+  }
+  .lista :global(.fila__num) {
+    text-align: right;
+  }
+  .lista :global(.fila__apagado) {
+    color: var(--text-muted);
+  }
+  .lista :global(.fila__activo) {
+    color: var(--accent);
+  }
+  .lista :global(.fila span) {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+</style>
+
+<script>
+  import { API_URL } from '../../lib/api';
+
+  const filas = document.querySelector<HTMLDivElement>('#lista-filas')!;
+  const msg = document.querySelector<HTMLParagraphElement>('#lista-msg')!;
+
+  type U = {
+    id: number;
+    nombre: string;
+    email: string;
+    rol: string;
+    activo: number;
+    debe_cambiar_password: number;
+    ultimo_acceso: string | null;
+    permisos: number;
+  };
+
+  function celda(texto: string, clase = ''): HTMLSpanElement {
+    const s = document.createElement('span');
+    s.textContent = texto;
+    if (clase) s.className = clase;
+    return s;
+  }
+
+  async function cargar() {
+    const res = await fetch(`${API_URL}/usuarios`, { credentials: 'include' });
+    if (res.status === 401) {
+      window.location.href = '/login';
+      return;
+    }
+    if (res.status === 403) {
+      msg.textContent = 'Solo el administrador puede ver esta sección.';
+      return;
+    }
+    if (!res.ok) {
+      msg.textContent = 'No se pudieron cargar los usuarios.';
+      return;
+    }
+    const { usuarios }: { usuarios: U[] } = await res.json();
+    msg.hidden = true;
+
+    for (const u of usuarios) {
+      const a = document.createElement('a');
+      a.className = 'fila';
+      a.href = `/usuarios/${u.id}`;
+      const estado = !u.activo ? 'Inactivo' : u.debe_cambiar_password ? 'Activo (contraseña provisional)' : 'Activo';
+      a.append(
+        celda(u.nombre),
+        celda(u.email),
+        celda(u.rol === 'admin' ? 'Administrador' : 'Agente'),
+        celda(estado, u.activo ? 'fila__activo' : 'fila__apagado'),
+        celda(
+          u.ultimo_acceso
+            ? new Date(u.ultimo_acceso.replace(' ', 'T') + 'Z').toLocaleString('es-MX', { timeZone: 'America/Cancun' })
+            : 'Nunca',
+          u.ultimo_acceso ? '' : 'fila__apagado',
+        ),
+        celda(u.rol === 'admin' ? 'Todos' : String(u.permisos), 'fila__num'),
+      );
+      filas.append(a);
+    }
+  }
+
+  document.addEventListener('auth-ready', cargar);
+</script>

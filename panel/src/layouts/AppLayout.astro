@@ -1,4 +1,5 @@
 ---
+//panel/src/layouts/AppLayout.astro
 import Layout from "./Layout.astro";
 
 interface Props {
@@ -18,29 +19,131 @@ const enlaces = [
   {
     href: "/reservas",
     label: "Reservas",
+    permiso: "reservas.ver",
     exacto: false,
     icono:
       '<rect x="3" y="4" width="18" height="17" rx="2"/><path d="M3 9h18M8 2v4M16 2v4"/>',
   },
   {
+    href: "/servicios",
+    label: "Servicios",
+    permiso: "reservas.ver",
+    exacto: false,
+    icono:
+      '<rect x="5" y="3" width="14" height="18" rx="2"/><path d="M9 8h6M9 12h6M9 16h4"/>',
+  },
+  {
+    href: "/operacion",
+    label: "Operación",
+    permiso: "reservas.ver",
+    exacto: false,
+    icono:
+      '<path d="M3 7h11v9H3z"/><path d="M14 10h4l3 3v3h-7z"/><circle cx="7.5" cy="17.5" r="1.5"/><circle cx="17.5" cy="17.5" r="1.5"/>',
+  },
+  {
     href: "/clientes",
     label: "Clientes",
+    permiso: "clientes.ver",
     exacto: false,
     icono:
       '<path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87M16 3.13a4 4 0 0 1 0 7.75"/>',
   },
+  {
+    href: "/conciliacion",
+    label: "Conciliación",
+    permiso: "pagos.ver",
+    exacto: false,
+    icono:
+      '<path d="M12 3v18M5 7h14M7 7l-3 7a3 3 0 0 0 6 0zM17 7l-3 7a3 3 0 0 0 6 0z"/>',
+  },
+  {
+    href: "/cupones",
+    label: "Cupones",
+    permiso: "cupones.ver",
+    exacto: false,
+    icono:
+      '<path d="M3 9a2 2 0 0 0 0 6v3a1 1 0 0 0 1 1h16a1 1 0 0 0 1-1v-3a2 2 0 0 1 0-6V6a1 1 0 0 0-1-1H4a1 1 0 0 0-1 1z"/><path d="M13 5v14" stroke-dasharray="2 2"/>',
+  },
+  {
+    href: "/usuarios",
+    label: "Usuarios",
+    exacto: false,
+    soloAdmin: true,
+    icono:
+      '<circle cx="12" cy="8" r="4"/><path d="M4 21v-1a6 6 0 0 1 6-6h4a6 6 0 0 1 6 6v1"/>',
+  },
+  {
+    href: "/actividad",
+    label: "Actividad",
+    exacto: false,
+    soloAdmin: true,
+    icono: '<path d="M3 12h4l3-8 4 16 3-8h4"/>',
+  },
+  {
+    href: "/productos",
+    label: "Productos",
+    exacto: false,
+    permiso: "productos.ver",
+    icono:
+      '<path d="M21 8 12 3 3 8l9 5z"/><path d="M3 8v8l9 5 9-5V8"/><path d="M12 13v8"/>',
+  },
+  {
+    href: "/abastecimiento",
+    label: "Qué cargar",
+    exacto: false,
+    permiso: "productos.ver",
+    icono:
+      '<path d="M9 11l3 3 8-8"/><path d="M20 12v7a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2h9"/>',
+  },
+  {
+    href: "/configuracion",
+    label: "Configuración",
+    exacto: false,
+    permiso: "config.ver",
+    icono:
+      '<path d="M4 6h8M16 6h4M4 12h2M10 12h10M4 18h12M20 18h0"/><circle cx="14" cy="6" r="2"/><circle cx="8" cy="12" r="2"/><circle cx="18" cy="18" r="2"/>',
+  },
+  {
+    href: "/notificaciones",
+    label: "Notificaciones",
+    exacto: false,
+    permiso: "notificaciones.ver",
+    icono: '<path d="M4 4h16v13H8l-4 4z"/><path d="M8 9h8M8 13h5"/>',
+  },
+  {
+    href: "/comentarios",
+    label: "Comentarios",
+    exacto: false,
+    permiso: "comentarios.ver",
+    icono:
+      '<path d="M12 3l2.6 5.3 5.9.9-4.3 4.1 1 5.8L12 16.3 6.8 19.1l1-5.8L3.5 9.2l5.9-.9z"/>',
+  },
 ];
 const activo = (e: (typeof enlaces)[number]) =>
   e.exacto ? ruta === e.href : ruta.startsWith(e.href);
+const SECUNDARIOS = [
+  "/usuarios",
+  "/actividad",
+  "/productos",
+  "/abastecimiento",
+  "/configuracion",
+  "/notificaciones",
+  "/comentarios",
+];
+const principales = enlaces.filter((e) => !SECUNDARIOS.includes(e.href));
 ---
 
 <Layout title={title}>
-  <p id="app-cargando" class="estado">Cargando…</p>
+  <p id="app-cargando" class="estado">
+    Cargando…
+  </p>
 
   <div id="app-error" class="estado" role="alert" hidden>
     <p>No se pudo conectar con el servidor.</p>
     <p class="estado__detalle" id="app-error-url"></p>
-    <button id="app-reintentar" type="button">Reintentar</button>
+    <button id="app-reintentar" type="button">
+      Reintentar
+    </button>
   </div>
 
   <div id="app" class="shell" hidden>
@@ -49,31 +152,80 @@ const activo = (e: (typeof enlaces)[number]) =>
         <span class="nav__nombre">Luxury Transfers</span>
         <span class="nav__sub">Riviera · CRM</span>
       </a>
+      <button
+        id="btn-hamb"
+        class="hamb"
+        type="button"
+        aria-label="Abrir menú"
+        aria-expanded="false"
+        aria-controls="nav-links"
+      >
+        <svg
+          viewBox="0 0 24 24"
+          width="20"
+          height="20"
+          fill="none"
+          stroke="currentColor"
+          stroke-width="1.8"
+          stroke-linecap="round"
+          aria-hidden="true"
+        >
+          <path d="M4 6h16M4 12h16M4 18h16"></path>
+        </svg>
+      </button>
+      <nav class="nav__links" id="nav-links" aria-label="Principal">
+        {enlaces.map((e) => (
+          <a
+            class="nav__link"
+            href={e.href}
+            data-permiso={e.permiso}
+            data-solo-admin={e.soloAdmin ? "1" : undefined}
+            aria-current={activo(e) ? "page" : undefined}
+          >
+            <svg
+              viewBox="0 0 24 24"
+              width="18"
+              height="18"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="1.7"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+              aria-hidden="true"
+              set:html={e.icono}
+            />
+            <span>{e.label}</span>
+            {e.href === "/servicios" && (
+              <span id="badge-servicios" class="nav__badge" hidden></span>
+            )}
+          </a>
+        ))}
 
-      <nav class="nav__links" aria-label="Principal">
-        {
-          enlaces.map((e) => (
-            <a
-              class="nav__link"
-              href={e.href}
-              aria-current={activo(e) ? "page" : undefined}
+        <div class="nav__mas" id="nav-mas">
+          <button
+            type="button"
+            id="btn-mas"
+            class="nav__link nav__mas-btn"
+            aria-haspopup="true"
+            aria-expanded="false"
+          >
+            <span>Más</span>
+            <svg
+              viewBox="0 0 24 24"
+              width="14"
+              height="14"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="2"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+              aria-hidden="true"
             >
-              <svg
-                viewBox="0 0 24 24"
-                width="18"
-                height="18"
-                fill="none"
-                stroke="currentColor"
-                stroke-width="1.7"
-                stroke-linecap="round"
-                stroke-linejoin="round"
-                aria-hidden="true"
-                set:html={e.icono}
-              />
-              <span>{e.label}</span>
-            </a>
-          ))
-        }
+              <path d="M6 9l6 6 6-6"></path>
+            </svg>
+          </button>
+          <div class="nav__mas-lista"></div>
+        </div>
       </nav>
 
       <div class="nav__pie">
@@ -96,10 +248,10 @@ const activo = (e: (typeof enlaces)[number]) =>
               stroke-linecap="round"
               stroke-linejoin="round"
               aria-hidden="true"
-              ><circle cx="12" cy="12" r="4"></circle><path
-                d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"
-              ></path></svg
             >
+              <circle cx="12" cy="12" r="4"></circle>
+              <path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"></path>
+            </svg>
             <svg
               class="i-luna"
               viewBox="0 0 24 24"
@@ -111,9 +263,9 @@ const activo = (e: (typeof enlaces)[number]) =>
               stroke-linecap="round"
               stroke-linejoin="round"
               aria-hidden="true"
-              ><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"
-              ></path></svg
             >
+              <path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"></path>
+            </svg>
           </button>
           <button
             id="btn-menu"
@@ -133,9 +285,10 @@ const activo = (e: (typeof enlaces)[number]) =>
               stroke-linecap="round"
               stroke-linejoin="round"
               aria-hidden="true"
-              ><rect x="3" y="4" width="18" height="16" rx="2"></rect><path
-                d="M9 4v16"></path></svg
             >
+              <rect x="3" y="4" width="18" height="16" rx="2"></rect>
+              <path d="M9 4v16"></path>
+            </svg>
             <svg
               class="i-superior"
               viewBox="0 0 24 24"
@@ -147,17 +300,23 @@ const activo = (e: (typeof enlaces)[number]) =>
               stroke-linecap="round"
               stroke-linejoin="round"
               aria-hidden="true"
-              ><rect x="3" y="4" width="18" height="16" rx="2"></rect><path
-                d="M3 9h18"></path></svg
             >
+              <rect x="3" y="4" width="18" height="16" rx="2"></rect>
+              <path d="M3 9h18"></path>
+            </svg>
           </button>
         </div>
 
         <div class="nav__usuario">
-          <span id="user-name" class="nav__nombre-usuario"></span>
-          <button id="logout-btn" class="nav__salir" type="button"
-            >Cerrar sesión</button
-          >
+          <a
+            id="user-name"
+            class="nav__nombre-usuario"
+            href="/mi-cuenta"
+            title="Mi cuenta"
+          ></a>
+          <button id="logout-btn" class="nav__salir" type="button">
+            Cerrar sesión
+          </button>
         </div>
       </div>
     </header>
@@ -169,7 +328,155 @@ const activo = (e: (typeof enlaces)[number]) =>
     </main>
   </div>
 </Layout>
+<style is:global>
+  .nav__badge {
+    display: inline-block;
+    margin-left: 6px;
+    min-width: 18px;
+    padding: 1px 6px;
+    border-radius: 999px;
+    background: var(--error);
+    color: #fff;
+    font-size: 0.7rem;
+    font-weight: 600;
+    line-height: 1.4;
+    text-align: center;
+  }
+  /* Menú «Más»: recibe los enlaces que no caben en la barra superior (lo reparte el script) */
+  .nav__mas {
+    position: relative;
+    display: none;
+    flex: 0 0 auto;
+  }
+  .nav__mas.con-mas {
+    display: block;
+  }
+  .nav__mas-btn {
+    background: transparent;
+    border: none;
+    font-family: inherit;
+    cursor: pointer;
+  }
+  .nav__mas-lista {
+    display: none;
+    position: absolute;
+    top: calc(100% + 6px);
+    left: 0;
+    z-index: 30;
+    min-width: 210px;
+    flex-direction: column;
+    gap: 2px;
+    padding: 6px;
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-lg);
+    box-shadow: 0 10px 30px rgba(0, 0, 0, 0.18);
+  }
+  .nav__mas.abierto .nav__mas-lista {
+    display: flex;
+  }
+  @media (min-width: 861px) {
+    html:not([data-nav="side"]) .nav {
+      flex-wrap: nowrap;
+    }
+    html:not([data-nav="side"]) .nav__links {
+      flex: 1 1 0;
+      min-width: 0;
+    }
+    html:not([data-nav="side"]) .nav__link {
+      flex: 0 0 auto;
+      white-space: nowrap;
+    }
+  }
+  html[data-nav="side"] .nav__mas {
+    display: none !important;
+  }
+</style>
 
+<script>
+  import { API_URL } from "../lib/api";
+
+  // ── Menú: lo que no cabe arriba pasa a «Más» ──
+  const raiz = document.documentElement;
+  const links = document.getElementById("nav-links")!;
+  const mas = document.getElementById("nav-mas")!;
+  const btnMas = document.getElementById("btn-mas")!;
+  const lista = mas.querySelector<HTMLElement>(".nav__mas-lista")!;
+
+  const cerrarMas = () => {
+    mas.classList.remove("abierto");
+    btnMas.setAttribute("aria-expanded", "false");
+  };
+
+  function ajustarNav() {
+    // 1) Todo de vuelta a la barra, en su orden original
+    while (lista.firstChild) links.insertBefore(lista.firstChild, mas);
+    mas.classList.remove("con-mas");
+    cerrarMas();
+    btnMas.removeAttribute("aria-current");
+
+    // 2) Solo aplica con el menú arriba en pantallas anchas
+    if (raiz.dataset.nav === "side" || window.innerWidth <= 860) return;
+
+    const visibles = [
+      ...links.querySelectorAll<HTMLElement>(":scope > .nav__link"),
+    ].filter((a) => a.style.display !== "none");
+    const desborda = () => links.scrollWidth > links.clientWidth + 1;
+
+    // 3) Si no cabe, aparece «Más» y se le pasan enlaces desde el final hasta que quepa
+    if (!desborda()) return;
+    mas.classList.add("con-mas");
+    while (desborda() && visibles.length) lista.prepend(visibles.pop()!);
+    if (!lista.children.length) mas.classList.remove("con-mas");
+    if (lista.querySelector('[aria-current="page"]'))
+      btnMas.setAttribute("aria-current", "page");
+  }
+
+  btnMas.addEventListener("click", (e) => {
+    e.stopPropagation();
+    const abierto = mas.classList.toggle("abierto");
+    btnMas.setAttribute("aria-expanded", String(abierto));
+  });
+  document.addEventListener("click", (e) => {
+    if (!mas.contains(e.target as Node)) cerrarMas();
+  });
+  document.addEventListener("keydown", (e) => {
+    if (e.key === "Escape") cerrarMas();
+  });
+
+  let temporizador: number | undefined;
+  window.addEventListener("resize", () => {
+    clearTimeout(temporizador);
+    temporizador = window.setTimeout(ajustarNav, 120);
+  });
+  new MutationObserver(ajustarNav).observe(raiz, {
+    attributes: true,
+    attributeFilter: ["data-nav"],
+  });
+  document.fonts?.ready.then(ajustarNav);
+
+  // ── Insignia de alertas en «Servicios» ──
+  async function actualizarInsignia() {
+    const b = document.getElementById("badge-servicios");
+    if (!b) return;
+    const res = await fetch(`${API_URL}/operacion/alertas`, {
+      credentials: "include",
+    }).catch(() => null);
+    if (!res || !res.ok) return;
+    const d = await res.json();
+    const n = (d.sin_asignar?.length ?? 0) + (d.sin_cerrar?.length ?? 0);
+    b.textContent = n > 99 ? "99+" : String(n);
+    b.hidden = n === 0;
+    b.title = `${d.sin_asignar?.length ?? 0} sin asignar · ${d.sin_cerrar?.length ?? 0} sin cerrar`;
+    ajustarNav(); // el número cambia el ancho del enlace
+  }
+
+  document.addEventListener("auth-ready", () => {
+    ajustarNav(); // ya se ocultaron los enlaces sin permiso: se mide solo lo que el usuario ve
+    actualizarInsignia();
+    setInterval(actualizarInsignia, 5 * 60 * 1000);
+  });
+</script>
 <style>
   /* ── Estados previos a mostrar la app ── */
   .estado {
@@ -333,7 +640,14 @@ const activo = (e: (typeof enlaces)[number]) =>
     max-width: 1120px;
     margin: 0 auto;
   }
+  .nav__nombre-usuario {
+    color: inherit;
+    text-decoration: none;
+  }
 
+  .nav__nombre-usuario:hover {
+    color: var(--accent);
+  }
   /* Íconos: cada botón muestra el estado al que cambiaría */
   :global(html[data-theme="dark"]) .i-luna,
   :global(html[data-theme="light"]) .i-sol,
@@ -341,7 +655,9 @@ const activo = (e: (typeof enlaces)[number]) =>
   :global(html[data-nav="side"]) .i-lateral {
     display: none;
   }
-
+  .hamb {
+    display: none;
+  }
   /* ── Menú lateral (solo en pantallas anchas; en móvil siempre va arriba) ── */
   @media (min-width: 861px) {
     :global(html[data-nav="side"]) .shell {
@@ -404,9 +720,322 @@ const activo = (e: (typeof enlaces)[number]) =>
     .content {
       padding: 24px 16px 48px;
     }
+
+    .hamb {
+      display: grid;
+      place-items: center;
+      width: 42px;
+      height: 42px;
+      margin-left: auto;
+      background: transparent;
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      color: var(--text);
+      cursor: pointer;
+    }
+
+    /* Cerrado: solo se ve la marca y el botón. */
+    .nav__links,
+    .nav__pie {
+      display: none;
+      flex-basis: 100%;
+    }
+
+    #btn-menu {
+      display: none; /* mover el menú al lateral no aplica en móvil */
+    }
+
+    .nav[data-abierto="1"] {
+      max-height: 100vh;
+      overflow-y: auto;
+    }
+
+    .nav[data-abierto="1"] .nav__links {
+      display: flex;
+      flex-direction: column;
+      gap: 2px;
+    }
+
+    .nav[data-abierto="1"] .nav__link {
+      padding: 12px 10px;
+      font-size: 1rem;
+    }
+
+    .nav[data-abierto="1"] .nav__pie {
+      display: flex;
+      justify-content: space-between;
+      margin-left: 0;
+      padding-top: 10px;
+      border-top: 1px solid var(--border);
+    }
+
+    /* Abierto: "Mi cuenta" sí se muestra para poder entrar desde el celular. */
+    .nav[data-abierto="1"] .nav__nombre-usuario {
+      display: inline;
+    }
+  }
+</style>
+<style is:global>
+  /* Campo visible: igual que los inputs del panel */
+  .wd-display {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    width: 100%;
+    box-sizing: border-box;
+    padding: 8px 10px;
+    background: var(--bg);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    color: var(--text);
+    font-family: var(--font-body);
+    font-size: 0.9rem;
+    cursor: pointer;
+    outline: none;
+  }
+  .wd-display:focus-visible,
+  .wd-display[aria-expanded="true"] {
+    border-color: var(--accent);
+    box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 30%, transparent);
+  }
+  .wd-display.is-empty .wd-display-txt {
+    color: var(--text-muted);
+  }
+  .wd-display.is-disabled {
+    opacity: 0.5;
+    cursor: not-allowed;
+  }
+  .wd-display-icon {
+    display: flex;
+    color: var(--text-muted);
+    flex-shrink: 0;
+  }
+
+  /* Popover: tarjeta clara fija, se ve bien en tema oscuro y claro */
+  .wd-pop {
+    --navy-bg: #1c1e22;
+    --gold: #8c6b2a;
+    --light-gray: #f4f4f4;
+    --font-title: inherit;
+    --ltr-pk-main: #1c1e22;
+    --ltr-pk-accent: #8c6b2a;
+    position: fixed;
+    z-index: 99990;
+    width: 320px;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    padding: 12px;
+    background: #fff;
+    border: 1px solid #e0e0e0;
+    border-top: 3px solid var(--gold);
+    border-radius: 12px;
+    color: #333;
+    box-shadow:
+      0 12px 32px rgba(0, 0, 0, 0.2),
+      0 2px 8px rgba(0, 0, 0, 0.08);
+    font-family: var(--font-body);
+  }
+  .wd-pop[hidden] {
+    display: none;
+  }
+  .wd-pop input {
+    background: #fff;
+    color: #1c1e22;
+  }
+  .wd-time {
+    width: 360px;
+    gap: 12px;
+    padding: 16px;
+  }
+  .wd-pop-foot {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 12px;
+    margin-top: 8px;
+    padding-top: 12px;
+    border-top: 1px solid #eee;
+  }
+  .wd-pop-clear,
+  .wd-pop-ok {
+    border: none;
+    background: none;
+    border-radius: 8px;
+    padding: 6px 10px;
+    font-family: var(--font-body);
+    font-size: 14px;
+    cursor: pointer;
+  }
+  .wd-pop-clear {
+    color: var(--navy-bg);
+    text-decoration: underline;
+    font-weight: 600;
+  }
+  .wd-pop-ok {
+    background: var(--navy-bg);
+    color: #fff;
+    padding: 12px 22px;
+    border-radius: 10px;
+    font-size: 15px;
+    font-weight: 800;
+    white-space: nowrap;
+  }
+  .wd-pop-ok:disabled {
+    opacity: 0.35;
+    cursor: default;
+  }
+  .wd-pop-clear:focus-visible,
+  .wd-pop-ok:focus-visible,
+  .wd-day:focus-visible,
+  .wd-cal-nav:focus-visible {
+    outline: 2px solid var(--navy-bg);
+    outline-offset: 2px;
+  }
+
+  /* Calendario */
+  .wd-cal {
+    width: 372px;
+  }
+  .wd-cal-quick {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 8px;
+    margin-bottom: 12px;
+  }
+  .wd-quick {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    padding: 10px 8px;
+    border: 1.5px solid #d6dbe3;
+    background: #fff;
+    border-radius: 12px;
+    font-family: var(--font-body);
+    font-size: 14px;
+    font-weight: 800;
+    color: var(--navy-bg);
+    cursor: pointer;
+    transition: 0.15s;
+  }
+  .wd-quick span {
+    font-size: 12.5px;
+    font-weight: 600;
+    color: #667085;
+  }
+  .wd-quick:hover:not(:disabled) {
+    background: #f1ede4;
+    border-color: var(--navy-bg);
+  }
+  .wd-quick.is-on {
+    background: var(--navy-bg);
+    border-color: var(--navy-bg);
+    color: #fff;
+  }
+  .wd-quick.is-on span {
+    color: #d8dbe0;
+  }
+  .wd-quick:disabled {
+    opacity: 0.4;
+    cursor: default;
+  }
+  .wd-cal-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    margin-bottom: 6px;
+  }
+  .wd-cal-title {
+    flex: 1;
+    text-align: center;
+    font-size: 16px;
+    font-weight: 800;
+    color: var(--navy-bg);
+  }
+  .wd-cal-nav {
+    width: 36px;
+    height: 36px;
+    border-radius: 50%;
+    border: 1.5px solid #ccc;
+    background: #fff;
+    color: #555;
+    font-size: 18px;
+    line-height: 1;
+    cursor: pointer;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    transition: 0.15s;
+  }
+  .wd-cal-nav:hover:not(:disabled) {
+    background: #f1ede4;
+    color: var(--navy-bg);
+    border-color: var(--navy-bg);
+  }
+  .wd-cal-nav:disabled {
+    opacity: 0.35;
+    cursor: default;
+  }
+  .wd-cal-week,
+  .wd-cal-grid {
+    display: grid;
+    grid-template-columns: repeat(7, 1fr);
+    gap: 2px;
+  }
+  .wd-cal-week span {
+    text-align: center;
+    font-size: 11.5px;
+    font-weight: 800;
+    text-transform: uppercase;
+    color: #999;
+    padding: 4px 0;
+  }
+  .wd-day {
+    aspect-ratio: 1;
+    border: 1.5px solid transparent;
+    background: transparent;
+    border-radius: 50%;
+    font-family: var(--font-body);
+    font-size: 14.5px;
+    font-weight: 600;
+    color: #333;
+    cursor: pointer;
+    transition: 0.15s;
+  }
+  .wd-day:hover:not(:disabled) {
+    background: #f1ede4;
+    color: var(--navy-bg);
+  }
+  .wd-day.is-today {
+    border-color: var(--gold);
+  }
+  .wd-day[aria-pressed="true"] {
+    background: var(--navy-bg);
+    border-color: var(--navy-bg);
+    color: #fff;
+  }
+  .wd-day:disabled {
+    color: #b5bbc6;
+    text-decoration: line-through;
+    opacity: 0.7;
+    cursor: default;
   }
 </style>
 
+<script is:inline>
+  // Apaga lo que es solo del sitio (flujo entre campos, rango ida/vuelta)
+  window.LTR_PICKERS_CFG = {
+    flow: { enabled: false },
+    range: false,
+    ranges: [],
+    openTimeAfterDate: false,
+  };
+</script>
+<script is:inline src="/scripts/ltr-pickers.js"></script>
+<script is:inline src="/scripts/panel-pickers.js"></script>
 <script>
   import { API_URL } from "../lib/api";
 
@@ -418,7 +1047,9 @@ const activo = (e: (typeof enlaces)[number]) =>
   const errorUrl =
     document.querySelector<HTMLParagraphElement>("#app-error-url")!;
   const userNameEl = document.querySelector<HTMLSpanElement>("#user-name")!;
-
+  window.addEventListener("pageshow", (e) => {
+    if (e.persisted) location.reload();
+  });
   // ── Tema y posición del menú (se recuerdan en este navegador) ──
   function guardar(clave: string, valor: string) {
     try {
@@ -439,8 +1070,27 @@ const activo = (e: (typeof enlaces)[number]) =>
     raiz.dataset.nav = siguiente;
     guardar("crm-nav", siguiente);
   });
-
+  // ── Menú desplegable en móvil ──
+  const nav = document.querySelector<HTMLElement>(".nav")!;
+  const hamb = document.querySelector<HTMLButtonElement>("#btn-hamb")!;
+  hamb.addEventListener("click", () => {
+    const abierto = nav.dataset.abierto === "1";
+    if (abierto) delete nav.dataset.abierto;
+    else nav.dataset.abierto = "1";
+    hamb.setAttribute("aria-expanded", String(!abierto));
+    hamb.setAttribute("aria-label", abierto ? "Abrir menú" : "Cerrar menú");
+  });
   // ── Sesión ──
+  // DOMContentLoaded llega cuando ya corrieron los scripts de la página: antes de eso nadie escucharía "auth-ready"
+  // y la pantalla se quedaría en "Cargando…" (pasaba en desarrollo, si el script de la página tardaba más que la API).
+  const paginaLista = new Promise<void>((listo) => {
+    if (document.readyState === "complete") listo();
+    else
+      document.addEventListener("DOMContentLoaded", () => listo(), {
+        once: true,
+      });
+  });
+
   async function iniciar() {
     errorEl.hidden = true;
     cargando.hidden = false;
@@ -454,11 +1104,38 @@ const activo = (e: (typeof enlaces)[number]) =>
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
 
       const { usuario } = await res.json();
+      // Contraseña provisional: solo se puede entrar a "Mi cuenta" hasta cambiarla.
+      if (
+        usuario.debeCambiarPassword &&
+        !window.location.pathname.startsWith("/mi-cuenta")
+      ) {
+        window.location.href = "/mi-cuenta?primera=1";
+        return;
+      }
       userNameEl.textContent = usuario.nombre;
+      // Oculta del menú lo que este usuario no puede usar (la API es quien lo hace cumplir).
+      const permisos: string[] = usuario.permisos ?? [];
+      document.querySelectorAll<HTMLElement>("[data-permiso]").forEach((el) => {
+        const requeridos = el.dataset.permiso!.split(",");
+        if (
+          usuario.rol !== "admin" &&
+          !requeridos.some((p) => permisos.includes(p))
+        ) {
+          el.style.display = "none";
+        }
+      });
+      if (usuario.rol !== "admin") {
+        document
+          .querySelectorAll<HTMLElement>("[data-solo-admin]")
+          .forEach((el) => {
+            el.style.display = "none";
+          });
+      }
       cargando.hidden = true;
       app.hidden = false;
 
       // Las páginas hijas esperan esto antes de pedir sus propios datos.
+      await paginaLista;
       document.dispatchEvent(
         new CustomEvent("auth-ready", { detail: { usuario } }),
       );

@@ -1,13 +1,23 @@
 ---
-import AppLayout from '../../layouts/AppLayout.astro';
+// panel/src/pages/clientes/index.astro
+import AppLayout from "../../layouts/AppLayout.astro";
 ---
+
 <AppLayout title="Clientes">
   <div class="barra">
     <h1>Clientes</h1>
+    <a class="enlace" href="/clientes/duplicados">
+      Posibles duplicados
+    </a>
   </div>
 
   <div class="filtros">
-    <input id="f-q" type="search" placeholder="Nombre, correo o teléfono" aria-label="Buscar" />
+    <input
+      id="f-q"
+      type="search"
+      placeholder="Nombre, correo o teléfono"
+      aria-label="Buscar"
+    />
   </div>
 
   <div class="lista">
@@ -16,10 +26,12 @@ import AppLayout from '../../layouts/AppLayout.astro';
       <span>Correo</span>
       <span>Teléfono</span>
       <span class="fila__num">Reservas</span>
-      <span class="fila__num">Total (USD)</span>
+      <span class="fila__num">Total vendido</span>
       <span>Último servicio</span>
     </div>
-    <p id="lista-msg" class="muted">Cargando…</p>
+    <p id="lista-msg" class="muted">
+      Cargando…
+    </p>
     <div id="lista-filas"></div>
   </div>
 </AppLayout>
@@ -59,8 +71,10 @@ import AppLayout from '../../layouts/AppLayout.astro';
 
   .lista :global(.fila) {
     display: grid;
-    grid-template-columns: minmax(170px, 1.2fr) minmax(190px, 1.4fr) 140px 80px 110px 130px;
-    min-width: 900px;
+    grid-template-columns:
+      minmax(170px, 1.2fr) minmax(190px, 1.4fr)
+      140px 80px 170px 130px;
+    min-width: 960px;
     gap: 12px;
     align-items: center;
     padding: 12px 4px;
@@ -92,15 +106,33 @@ import AppLayout from '../../layouts/AppLayout.astro';
     text-overflow: ellipsis;
     white-space: nowrap;
   }
+  .enlace {
+    font-size: 0.85rem;
+    color: var(--text-muted);
+    text-decoration: none;
+    display: inline-block;
+    margin: -8px 0 16px;
+  }
+  .enlace:hover {
+    color: var(--accent);
+  }
+  .lista :global(.fila__totales) {
+    line-height: 1.35;
+  }
+  .lista :global(.fila__totales small) {
+    display: block;
+    color: var(--text-muted);
+    font-size: 0.75rem;
+  }
 </style>
 
 <script>
-  import { API_URL } from '../../lib/api';
-  import { formatearMonto } from '../../lib/labels';
+  import { API_URL } from "../../lib/api";
+  import { formatearMonto } from "../../lib/labels";
 
-  const filas = document.querySelector<HTMLDivElement>('#lista-filas')!;
-  const msg = document.querySelector<HTMLParagraphElement>('#lista-msg')!;
-  const buscar = document.querySelector<HTMLInputElement>('#f-q')!;
+  const filas = document.querySelector<HTMLDivElement>("#lista-filas")!;
+  const msg = document.querySelector<HTMLParagraphElement>("#lista-msg")!;
+  const buscar = document.querySelector<HTMLInputElement>("#f-q")!;
 
   type Cliente = {
     id: number;
@@ -110,61 +142,96 @@ import AppLayout from '../../layouts/AppLayout.astro';
     reservas: number;
     total_usd: number;
     ultimo_servicio: string | null;
+    usd: number;
+    mxn: number;
+    cad: number;
   };
 
   // Todo el texto entra por textContent: el nombre lo escribe el cliente en el formulario público.
-  function celda(texto: string, clase = ''): HTMLSpanElement {
-    const s = document.createElement('span');
+  function celda(texto: string, clase = ""): HTMLSpanElement {
+    const s = document.createElement("span");
     s.textContent = texto;
     if (clase) s.className = clase;
     return s;
   }
-
+  // Totales por moneda (exactos); el estimado en USD solo se muestra si hay algo distinto de USD.
+  function celdaTotales(c: Cliente): HTMLDivElement {
+    const d = document.createElement("div");
+    d.className = "fila__totales fila__num";
+    const con = (
+      [
+        ["USD", c.usd],
+        ["MXN", c.mxn],
+        ["CAD", c.cad],
+      ] as [string, number][]
+    ).filter(([, n]) => n > 0);
+    if (!con.length) {
+      d.textContent = "—";
+      d.classList.add("fila__apagado");
+      return d;
+    }
+    for (const [m, n] of con) {
+      const l = document.createElement("div");
+      l.textContent = `${formatearMonto(n, m)} ${m}`;
+      d.append(l);
+    }
+    if (con.length > 1 || con[0][0] !== "USD") {
+      const s = document.createElement("small");
+      s.textContent = `≈ ${formatearMonto(c.total_usd, "USD")} USD est.`;
+      d.append(s);
+    }
+    return d;
+  }
   async function cargar() {
     msg.hidden = false;
-    msg.textContent = 'Cargando…';
+    msg.textContent = "Cargando…";
     filas.replaceChildren();
 
     const params = new URLSearchParams();
-    if (buscar.value.trim()) params.set('q', buscar.value.trim());
+    if (buscar.value.trim()) params.set("q", buscar.value.trim());
 
-    const res = await fetch(`${API_URL}/clientes?${params}`, { credentials: 'include' });
+    const res = await fetch(`${API_URL}/clientes?${params}`, {
+      credentials: "include",
+    });
     if (res.status === 401) {
-      window.location.href = '/login';
+      window.location.href = "/login";
       return;
     }
     if (!res.ok) {
-      msg.textContent = 'No se pudieron cargar los clientes.';
+      msg.textContent = "No se pudieron cargar los clientes.";
       return;
     }
 
     const { clientes }: { clientes: Cliente[] } = await res.json();
     if (!clientes.length) {
-      msg.textContent = 'No hay clientes con esa búsqueda.';
+      msg.textContent = "No hay clientes con esa búsqueda.";
       return;
     }
     msg.hidden = true;
 
     for (const c of clientes) {
-      const a = document.createElement('a');
-      a.className = 'fila';
+      const a = document.createElement("a");
+      a.className = "fila";
       a.href = `/clientes/${c.id}`;
       a.append(
         celda(c.nombre),
-        celda(c.email ?? '—', c.email ? '' : 'fila__apagado'),
-        celda(c.telefono ?? '—', c.telefono ? '' : 'fila__apagado'),
-        celda(String(c.reservas), 'fila__num'),
-        celda(c.total_usd ? formatearMonto(c.total_usd, 'USD') : '—', 'fila__num'),
-        celda(c.ultimo_servicio ?? '—', c.ultimo_servicio ? '' : 'fila__apagado'),
+        celda(c.email ?? "—", c.email ? "" : "fila__apagado"),
+        celda(c.telefono ?? "—", c.telefono ? "" : "fila__apagado"),
+        celda(String(c.reservas), "fila__num"),
+        celdaTotales(c),
+        celda(
+          c.ultimo_servicio ?? "—",
+          c.ultimo_servicio ? "" : "fila__apagado",
+        ),
       );
       filas.append(a);
     }
   }
 
-  document.addEventListener('auth-ready', cargar);
+  document.addEventListener("auth-ready", cargar);
 
   let espera: ReturnType<typeof setTimeout>;
-  buscar.addEventListener('input', () => {
+  buscar.addEventListener("input", () => {
     clearTimeout(espera);
     espera = setTimeout(cargar, 300);
   });

@@ -1,10 +1,16 @@
 # Luxury CRM — estructura, decisiones y pendientes
 
-Documento para **retomar el proyecto en otro chat**. Lo ideal es adjuntar este archivo y el `README.md`, decir
-qué fase sigue y pegar solo los archivos que se vayan a tocar.
+Documento para **retomar el proyecto en otro chat**. Lo ideal es adjuntar este archivo, el `README.md` y el
+**Documento maestro** (`Luxury-CRM-Documento-Maestro.docx`, v2.2), decir qué fase sigue y pegar solo los archivos
+que se vayan a tocar.
 
-Estado: **Fases 1–8 terminadas** (API, auth, reservas, panel, crear/editar, rediseño, clientes, límite de login,
-importador, anclas). La API y el panel están en línea y reciben reservas de prueba del worker de pagos.
+Estado al **7 de noviembre de 2026**: fases 0 a 6 construidas; **4.5** (voucher regenerable), **9.1** (Panel de inicio)
+y **9.2** (Stripe de solo lectura) entregadas. Falta probar en línea las fases 2, 4.5, 5, 6 y 9.2. Siguiente: pruebas en
+línea y Fase 7 (WhatsApp, ver `docs/WHATSAPP-PREGUNTAS.md`). La hoja de operación (8A) y 9.3 a 9.5 están en pausa hasta que
+el cliente las pida.
+
+Documentos de apoyo en `docs/`: `AGENCIAS-Y-CLIENTES-FIELES.md` (fases 10 y 11), `TELEGRAM.md` (Fase 5),
+`VOUCHER-Y-OPERACION.md` (4.5 y 8A), `WHATSAPP-PREGUNTAS.md` (Fase 7).
 
 ---
 
@@ -13,75 +19,84 @@ importador, anclas). La API y el panel están en línea y reciben reservas de pr
 ```
 Luxury-CRM/
 ├── README.md                      cómo correrlo, desplegarlo y operarlo
-├── docs/ESTRUCTURA.md             este archivo
+├── docs/                          este archivo y los documentos de apoyo
 ├── package.json                   workspaces: api, panel
-├── .gitignore                     node_modules, .wrangler, .astro, dist, .dev.vars, .env, crear-usuario.sql
 │
-├── api/                           Worker de Cloudflare (Hono) + D1
-│   ├── wrangler.toml              config de PRODUCCIÓN: binding D1 "DB", vars, ruta crm-api.<dominio>
-│   ├── package.json               scripts: dev, deploy, db:migrate:local|remote, create-admin, (sync-anclas, import-sheet)
-│   ├── tsconfig.json
-│   ├── .dev.vars                  (local, no se sube) token y overrides locales de COOKIE_DOMAIN / CORS_ORIGIN
+├── api/                           Worker de Cloudflare (Hono) + D1 "crm-db"
+│   ├── wrangler.toml              config de PRODUCCIÓN: binding D1 "DB", vars, ruta crm-api.<dominio>, cron cada minuto.
+│   │                              El binding R2 (VOUCHERS) está COMENTADO y ya no hace falta para vouchers.
+│   ├── .dev.vars                  (local, no se sube) secretos y overrides locales
 │   ├── migrations/
-│   │   ├── 0001_init.sql          zona(21), vehiculo(6), cliente, cupon, reserva, log_notificacion, usuario
+│   │   ├── 0001_init.sql          zona, vehiculo, cliente, cupon, reserva, log_notificacion (sin uso), usuario
 │   │   ├── 0002_sesiones.sql      sesion
-│   │   ├── 0003_reserva_vuelos.sql   reserva.vuelo, reserva.vuelo_regreso
-│   │   ├── 0004_*.sql             ancla(id,nombre), reserva.ancla_origen_id/ancla_destino_id, reserva.fuente,
-│   │   │                          reserva.duracion_min, reserva_evento (historial)
+│   │   ├── 0003_reserva_vuelos.sql   reserva.vuelo, vuelo_regreso
+│   │   ├── 0004_*.sql             ancla, anclas en reserva, fuente, duracion_min, reserva_evento (historial)
 │   │   ├── 0005_login_throttle.sql   intento_login
-│   │   └── 0006_anclas_detalle.sql   ancla.codigo/zona_id/tipo/nombre_en/lat/lng
+│   │   ├── 0006_anclas_detalle.sql   ancla.codigo/zona_id/tipo/nombre_en/lat/lng
+│   │   ├── 0007_cupones.sql       cupon.notas, cupon_regla, cupones semilla                      (Fase 0)
+│   │   ├── 0008_usuarios_permisos.sql   admin único, usuario_permiso, actividad                  (Fase 1)
+│   │   ├── 0009_productos.sql     producto_categoria, producto, reserva_item, movimiento_inventario (Fase 2)
+│   │   ├── 0010_configuracion.sql configuracion, configuracion_historial                         (Fase 3)
+│   │   ├── 0011_notificaciones.sql   notificacion (cola y registro) con índice único             (Fase 4A)
+│   │   ├── 0012_comentarios.sql   comentario                                                     (Fase 4B)
+│   │   ├── 0013_telegram.sql      telegram_enlace, telegram_codigo                               (Fase 5)
+│   │   ├── 0014_telegram_grupos.sql  telegram_grupo, telegram_tema, telegram_alerta              (Fase 5)
+│   │   ├── 0015_estado_cliente.sql   reserva.estado_token (índice único)                         (Fase 6)
+│   │   └── 0016_voucher_desglose.sql reserva.precio_servicio, paradas_ida, paradas_regreso, notas_cliente (4.5)
 │   ├── scripts/
-│   │   ├── create-admin.mjs       crea usuario o cambia su contraseña (pide la contraseña por teclado) → crear-usuario.sql
-│   │   ├── sync-anclas.mjs        zoneAnchors.json del sitio → anclas.sql (upsert por id)
-│   │   └── import-sheet.mjs       TSV/CSV exportado del Google Sheet → POST /reservas (idempotente)
+│   │   ├── create-admin.mjs       crea o recupera al admin → crear-usuario.sql
+│   │   ├── sync-anclas.mjs        zoneAnchors.json del sitio → anclas.sql
+│   │   └── import-sheet.mjs       TSV/CSV del Google Sheet → POST /reservas (idempotente)
 │   └── src/
-│       ├── index.ts               app Hono: CORS con credenciales, GET / y /health, monta las rutas
-│       ├── types.ts               tipo Bindings (DB, ENVIRONMENT, COOKIE_DOMAIN, CORS_ORIGIN, CRM_API_TOKEN, PAYMENTS_WORKER_URL)
+│       ├── index.ts               app Hono: config cada 30 s, CORS con credenciales, rutas y cron
+│       ├── types.ts               tipo Bindings
 │       ├── lib/
-│       │   ├── crypto.ts          PBKDF2-SHA256 (100,000 iteraciones: tope de Workers) y tokens de sesión
-│       │   ├── auth.ts            crear/cerrar sesión (cookie crm_session) y middleware requireAuth (renovación deslizante)
-│       │   ├── service-auth.ts    middleware requireServiceToken (Authorization: Bearer CRM_API_TOKEN)
-│       │   ├── throttle.ts        límite de intentos de login (5 por correo / 30 por IP → 15 min)
-│       │   ├── codigo.ts          decodifica LTR-XXXXXX-OODD (ids de anclas) y genera códigos LTR-M… de reservas manuales
-│       │   └── normalizacion.ts   payload "crudo" del worker → vocabulario del CRM (tipo de viaje, vehículo, pago,
-│       │                          monto, fecha, hora 24 h, teléfono, tipo personalizado, registro→UTC)
+│       │   ├── crypto.ts, auth.ts, service-auth.ts, throttle.ts, password.ts   sesión, token de servicio, límites
+│       │   ├── permisos.ts        catálogo de permisos (módulos reservas, clientes, cupones, productos, configuracion,
+│       │   │                      notificaciones, comentarios, panel, pagos) y plantillas
+│       │   ├── actividad.ts       auditoría (tabla actividad)
+│       │   ├── codigo.ts, normalizacion.ts, moneda.ts   códigos LTR-…, payload del worker → vocabulario del CRM, conversión
+│       │   ├── items.ts           consumibles de una reserva
+│       │   ├── config.ts          catálogo de ajustes (clave, tipo, rango, defecto); la base solo guarda cambios; caché 30 s
+│       │   ├── correos.ts         plantillas de correo (es/en) con botón de voucher y de estado
+│       │   ├── notificaciones.ts  cola, envío con Resend, reintentos, cron
+│       │   ├── comentarios.ts, resena-html.ts   solicitud y página de opinión
+│       │   ├── estado-cliente.ts, estado-html.ts   consulta de estado del cliente
+│       │   ├── voucher-datos.ts   datos del voucher (4.5): reglas, caducidad y urlVoucher(token, idioma)
+│       │   └── telegram.ts, telegram-comandos.ts, telegram-alertas.ts   bot interno
 │       └── routes/
-│           ├── auth.ts            POST /auth/login | /auth/logout, GET /auth/me
-│           ├── reservas.ts        POST /reservas (token de servicio, upsert por código), GET /reservas, GET /reservas/:id
-│           ├── gestion.ts         POST /reservas/manual, POST /reservas/sugerir-precio, GET /reservas/:id/eventos,
-│           │                      PATCH /reservas/:id (lista blanca + historial), GET /catalogos
-│           └── clientes.ts        GET /clientes, GET /clientes/:id, PATCH /clientes/:id
+│           ├── auth.ts            login, logout, /auth/me, cambio de contraseña
+│           ├── reservas.ts        POST /reservas (token de servicio, upsert por código), GET lista y detalle
+│           ├── gestion.ts         creación manual, sugerir precio, historial, PATCH, GET /catalogos
+│           ├── items.ts           consumibles de una reserva
+│           ├── clientes.ts        lista, ficha, edición
+│           ├── cupones.ts, productos.ts, usuarios.ts, config.ts, consulta.ts
+│           ├── notificaciones.ts, comentarios.ts, resena.ts   /r/:token público
+│           ├── telegram.ts        webhook (secreto), estado, códigos de vinculación
+│           ├── estado.ts          /estado, /e/:token, /estado/api; /e/:token/voucher redirige al sitio
+│           ├── voucher.ts         POST /voucher/datos (servicio) y GET /reservas/:id/voucher-enlace (sesión)     (4.5)
+│           └── panel.ts           GET /panel/resumen y GET /panel/stripe                                          (9.1, 9.2)
 │
-└── panel/                         Astro SSR (adapter Cloudflare) → Pages. Todo el dato se pide desde el navegador.
-    ├── astro.config.mjs           output: 'server'
-    ├── .env.example               PUBLIC_API_URL
+└── panel/                         Astro SSR (adapter Cloudflare) → Pages "crm-panel". Los datos se piden desde el navegador.
     └── src/
-        ├── layouts/
-        │   ├── Layout.astro       HTML base, tokens de diseño claro/oscuro, script anti-parpadeo del tema
-        │   └── AppLayout.astro    shell: menú arriba o lateral (elegible), tema, sesión, estado de error con "Reintentar"
-        ├── lib/
-        │   ├── api.ts             API_URL (de PUBLIC_API_URL)
-        │   ├── labels.ts          etiquetas legibles de enums + formatearMonto
-        │   └── reservaForm.ts     lógica pura del formulario (diff de cambios, normalización)
-        ├── components/
-        │   └── ReservaForm.astro  formulario compartido crear/editar reserva (+ "Sugerir precio")
+        ├── layouts/               Layout.astro (tokens claro/oscuro), AppLayout.astro (menú, sesión, permisos en el menú)
+        ├── lib/                   api.ts, labels.ts, reservaForm.ts, aviso.ts (modal de confirmación de guardado)
+        ├── components/            ReservaForm, CuponForm, UsuarioForm, ProductoForm
         └── pages/
-            ├── index.astro        inicio (placeholder)
-            ├── login.astro        login (maneja 401 / 429 / errores de servidor)
-            ├── reservas/
-            │   ├── index.astro    lista con filtros (estado, fechas, texto) y "Nueva reserva"
-            │   ├── nueva.astro    crear a mano
-            │   ├── [id].astro     detalle, cambio rápido de estado/notas, historial, enlace a la ficha del cliente
-            │   └── [id]/editar.astro   editar todos los campos
-            └── clientes/
-                ├── index.astro    lista con búsqueda, nº de reservas, total USD, último servicio
-                └── [id].astro     ficha: resumen, edición de datos, reservas del cliente
+            ├── index.astro        PANEL DE INICIO: tarjetas, ingresos, gráfica, próximos, atención, cupones, sistema, Stripe
+            ├── login.astro, mi-cuenta.astro (incluye vinculación de Telegram), actividad.astro
+            ├── reservas/          lista, nueva, [id] (detalle, consumibles, botón Voucher), [id]/editar
+            ├── clientes/, cupones/, usuarios/, productos/, abastecimiento.astro
+            ├── configuracion.astro, notificaciones.astro, comentarios.astro
 ```
 
 **Fuera del repo** (se mantienen a mano):
-- **Worker de pagos** (y su copia de pruebas): código editado en el editor del dashboard de Cloudflare, sin `wrangler.toml`.
-- **Apps Script / Google Sheet**: siguen guardando reservas y mandando los correos mientras no exista la Fase de correos.
-- **Sitio** (repo LuxuryPage): `src/data/zoneAnchors.json` es la fuente de las anclas.
+- **Worker de pagos** (y su copia de pruebas), en el editor del dashboard de Cloudflare. Rutas: `/process-payment`,
+  `/send-to-sheet`, `/validate-coupon`, `/page-coupon`, `/calculate-price`, `/check-payment`, `/config`, `/stripe-webhook`,
+  `/webhook`, rutas de administración, **`/voucher-datos` (4.5)** y **`/stripe/resumen` (9.2)**.
+- **Apps Script / Google Sheet**: siguen guardando reservas y mandando correos hasta el hito de lanzamiento.
+- **Sitio** (repo LuxuryPage): `zoneAnchors.json`, `public/scripts/booking/pdf.js` (generador del voucher),
+  `src/components/VoucherPage.astro`, `src/pages/voucher.astro` y `src/pages/es/voucher.astro`.
 
 ---
 
@@ -89,129 +104,117 @@ Luxury-CRM/
 
 | Tabla | Qué guarda |
 |---|---|
-| `zona` | 21 zonas de precio (nombres EXACTOS del worker de precios). Catálogo fijo. |
-| `vehiculo` | `sedan, van, luxVip, sprinter, familyVan, custom`. Catálogo fijo. |
-| `cliente` | nombre, **email opcional y único** (dedupe por email), teléfono, idioma_preferido (es/en), notas_internas. |
-| `reserva` | cotización **y** venta en una sola tabla (`es_venta`). Ver campos clave abajo. |
-| `reserva_evento` | historial: quién (`usuario_id`, NULL = sistema), qué cambió (JSON antes/después), cuándo. |
-| `ancla` | lugares del sitio: `id` (el que va dentro del código), `codigo`, `nombre` (es), `nombre_en`, `tipo` (zona/venue), `zona_id`→`zona`, `lat`, `lng`. |
-| `usuario` / `sesion` | staff (rol `admin`/`agente`), sesiones con el HASH del token. |
-| `intento_login` | contadores del límite de intentos por correo e IP. |
-| `cupon`, `log_notificacion` | creadas pero **sin uso todavía** (fases de cupones y de correos). |
+| `zona`, `vehiculo`, `ancla` | catálogos (zonas de precio, tipos de vehículo, lugares del sitio) |
+| `cliente` | nombre, email opcional y único, teléfono, idioma, notas internas |
+| `reserva` | cotización **y** venta (`es_venta`); ver campos clave abajo |
+| `reserva_evento` | historial de cambios (quién, qué, cuándo) |
+| `reserva_item`, `producto`, `producto_categoria`, `movimiento_inventario` | consumibles y su abastecimiento |
+| `cupon`, `cupon_regla` | cupones con reglas de dónde aparecen y dónde se aceptan |
+| `usuario`, `sesion`, `usuario_permiso`, `actividad`, `intento_login` | acceso, permisos y auditoría |
+| `configuracion`, `configuracion_historial` | solo los ajustes que alguien cambió |
+| `notificacion` | cola y registro de correos/avisos (único por reserva, evento, canal y destinatario) |
+| `comentario` | comentarios verificados, uno por reserva |
+| `telegram_enlace`, `telegram_codigo`, `telegram_grupo`, `telegram_tema`, `telegram_alerta` | bot interno |
+| `log_notificacion` | **sin uso** (reemplazada por `notificacion`) |
 
 Campos clave de `reserva`: `codigo` (único), `estado` (`cotizacion_pendiente | cotizacion_respondida | confirmada |
-completada | cancelada`), `tipo_viaje` (`one_way | round_trip | custom`), `vehiculo_id`, `fecha_servicio` (`AAAA-MM-DD`),
-`hora_servicio` (`HH:MM` 24 h), `monto` + `moneda`, `metodo_pago`, `estado_pago`, `fuente` (`web | manual | importada | chatbot`),
-`ancla_origen_id/ancla_destino_id` (decodificados del código), `zona_origen_id/zona_destino_id`, `duracion_min`, `created_at` (UTC).
+completada | cancelada`), `tipo_viaje`, `vehiculo_id`, `fecha_servicio`, `hora_servicio`, `monto` + `moneda` (se lee del
+sufijo del precio total), `metodo_pago`, `estado_pago`, `referencia_pago_externa`, `fuente` (`web | manual | importada |
+chatbot`), `estado_token` (enlace de estado/voucher), y desde la 4.5: `precio_servicio`, `descuento_pct`, `paradas_ida`,
+`paradas_regreso`, `notas_cliente` (las `notas` son internas y **nunca** salen al voucher).
 
-### Código de reserva
-- `LTR-XXXXXX` → reserva directa (sin landing). `LTR-XXXXXX-OODD` → con landing: `OO` = id de la ancla de origen y `DD` = id de la
-  de destino, cada uno en 2 símbolos de base 32 con el alfabeto `ABCDEFGHJKLMNPQRSTUVWXYZ23456789`
-  (`id = pos(s1)*32 + pos(s2)`). Verificado contra códigos reales del sitio (`AGA2` = Akumal→Zona Arqueológica Xelhá).
-- `CHAT-XXXXXX` → reservas del chatbot (`fuente = chatbot`). `LTR-M?????` → creadas a mano en el panel.
-- Los ids de `zoneAnchors.json` **nunca se reasignan ni se reutilizan**.
+Códigos: `LTR-XXXXXX` directa; `LTR-XXXXXX-OODD` con landing (ids de anclas en base 32); `CHAT-XXXXXX` chatbot;
+`LTR-M?????` manual. Los ids de `zoneAnchors.json` nunca se reasignan.
 
 ---
 
 ## 3. Endpoints de la API
 
-| Método y ruta | Auth | Qué hace |
+| Método y ruta | Acceso | Qué hace |
 |---|---|---|
-| `GET /`, `GET /health` | pública | estado del Worker y de D1 |
-| `POST /auth/login` | pública | correo+contraseña → cookie `crm_session` (429 si hay demasiados intentos) |
-| `POST /auth/logout`, `GET /auth/me` | sesión | cierra sesión / usuario actual |
-| `POST /reservas` | **token de servicio** | recibe del worker de pagos o del importador; **upsert por código** |
-| `GET /reservas` | sesión | lista (`estado`, `desde`, `hasta`, `q`, `limit`, `offset`) |
-| `GET /reservas/:id` | sesión | detalle + nombres de anclas |
-| `PATCH /reservas/:id` | sesión | edita campos de la lista blanca y deja historial |
-| `POST /reservas/manual` | sesión | crea una reserva a mano (código `LTR-M…`) |
-| `POST /reservas/sugerir-precio` | sesión | pregunta el precio al worker de pagos (`/calculate-price`) |
-| `GET /reservas/:id/eventos` | sesión | historial de la reserva |
-| `GET /catalogos` | sesión | zonas, vehículos y estados para los formularios |
-| `GET/PATCH /clientes[/:id]` | sesión | lista con totales / ficha / edición |
+| `GET /`, `GET /health` | público | estado del Worker y de D1 |
+| `/auth/*` | mixto | login, logout, `/auth/me` (con permisos), cambio de contraseña |
+| `POST /reservas` | token de servicio | recibe del worker de pagos o del importador; upsert por código; guarda el desglose; encola correos |
+| `GET /reservas`, `GET /reservas/:id`, gestión, items | sesión | lista, detalle, edición con historial, creación manual, consumibles |
+| `GET /reservas/:id/voucher-enlace` | sesión (`reservas.ver`) | enlace al voucher para el equipo (botón de la reserva) |
+| `POST /voucher/datos` | token de servicio | datos del voucher para el sitio (por token de estado o por código y contacto) |
+| `GET /panel/resumen?periodo=` | sesión (`reservas.ver`) | datos del Panel; cada sección según permisos (`panel.ingresos`, `notificaciones.ver`, `comentarios.ver`, `config.ver`) |
+| `GET /panel/stripe` | sesión (`pagos.ver`) | saldo, depósitos y cobros de Stripe, vía el worker de pagos (caché 60 s) |
+| `/clientes`, `/cupones`, `/productos`, `/usuarios`, `/config`, `/notificaciones`, `/comentarios`, `/telegram` | sesión / servicio | ver Apéndice A del documento maestro |
+| `GET /e/:token`, `/estado`, `POST /estado/api` | público / servicio | consulta de estado del cliente y del chatbot |
+| `GET`/`POST /r/:token` | público | página de opinión |
+| Cron cada minuto | interno | correos pendientes y alertas de Telegram |
 
-**Reglas del upsert de `POST /reservas`** (el worker reenvía la misma reserva por varios caminos):
-una cotización que pasa a venta se actualiza; el estado **no retrocede** si el staff ya la movió; una venta nunca se degrada a
-cotización; origen, destino y notas no se pisan; al cliente solo se le completa el teléfono (el nombre no se pisa).
-Campos opcionales que solo manda el importador: `estado`, `fuente`, `registradoEn`.
+**Panel de inicio (9.1).** Periodos: `hoy`, `7d`, `30d`, `mes` (por defecto), `mes_anterior`. Ingresos por **fecha del
+servicio**, solo ventas `confirmada`/`completada`, separados por moneda más un total equivalente en USD (regla de
+`lib/moneda.ts`) y comparados con el periodo anterior. "Hoy" y "mañana" en hora de Cancún. Se calcula todo y se guarda 45 s
+en memoria; la respuesta se filtra por permisos.
 
-**Contrato del payload** (lo que manda el worker de pagos; ver `normalizacion.ts`): `esVenta, codigo, nombre, telefono, email,
-pasajeros, tipoViaje, origen, destino, fecha, hora, fechaRegreso, horaRegreso, vuelo, vehiculo, precio, precioTotal, totalExtras,
-extraStop, extraStopR, pago, cupon, notas, idioma, emailOriginal`. El sitio manda la hora como `2:02 PM` o `12:00` y el
-vehículo como `34 × CLASSIC SEDAN` cuando son varios; el CRM lo normaliza.
+**Stripe (9.2).** El CRM no habla con Stripe: `GET /panel/stripe` llama a `PAYMENTS_WORKER_URL/stripe/resumen` con el
+`CRM_API_TOKEN`, y el worker lee Stripe con `STRIPE_LECTURA_KEY` (llave restringida de solo lectura; si no existe usa la
+normal, válido solo en pruebas). Cada cobro se enlaza con su reserva por `bookingCode`.
 
 ---
 
 ## 4. Integración con el worker de pagos
 
-- El worker llama al CRM con `crmSync(env, body, …)` desde `/send-to-sheet` y desde el webhook de Stripe. Es **independiente
-  de Apps Script**: si el CRM falla, Sheet y correos no se afectan.
-- Si falla, queda en KV (`crm:<V|C>:<código>`) y el cron del worker reintenta (hasta 10 veces); si se agota o el CRM rechaza
-  los datos (400), pasa a `crmfailed:*` y avisa por Telegram.
-- Configuración en el dashboard del worker: variables `CRM_API_URL` y `CRM_API_TOKEN` (secreto) y el **service binding
-  `CRM_SERVICE` → `crm-api`** (evita el `error code: 1042`). `_crmPost` usa el binding si existe y si no, la URL pública.
-- El CRM llama al worker de pagos solo para `POST /reservas/sugerir-precio` (`PAYMENTS_WORKER_URL`); `crm-api` lleva la
-  bandera `global_fetch_strictly_public`.
+- El worker llama al CRM con `crmSync` desde `/send-to-sheet` y desde el webhook de Stripe. Si falla, queda en KV y el cron
+  del worker reintenta; si se agota, avisa por Telegram. Usa el service binding `CRM_SERVICE` (y `CRM_API_URL` de respaldo).
+- `_paraCrm` **descarta** `_token` y `pdfBase64`: el CRM ya no recibe el PDF.
+- El CRM llama al worker (`PAYMENTS_WORKER_URL`) para `POST /reservas/sugerir-precio` y para `GET /stripe/resumen`.
+- **Voucher público (4.5):** el cliente abre el enlace del sitio (`/voucher?t=<token>` o `/es/voucher?t=<token>`), la página
+  llama `POST /voucher-datos` del worker (límite de intentos fallidos en `RATE_LIMIT_KV`), el worker llama `POST /voucher/datos`
+  del CRM y `pdf.js` arma el PDF en el navegador. Solo hay voucher de **ventas confirmadas o completadas** y vigentes
+  (60 días tras el servicio). Interruptor `voucher.habilitado` (apagado por defecto) y `voucher.sitio_url`.
 
 ---
 
-## 5. Decisiones de diseño (no rediseñar sin motivo)
+## 5. Decisiones de diseño (resumen; el detalle está en el documento maestro, D1 a D68)
 
-- **Auth propia** con sesiones en D1 (no JWT): cookie `crm_session` HttpOnly, Secure, SameSite=Lax, `Domain=.dominio`, 7 días con
-  renovación deslizante. Hash PBKDF2 **100,000** iteraciones (tope de Cloudflare en producción). Roles `admin/agente` existen
-  pero **hoy ningún endpoint los distingue**.
-- **Panel y API en subdominios hermanos** del mismo dominio; el navegador llama a la API con `credentials: 'include'`. CORS permite
-  solo `CORS_ORIGIN`.
-- **Token de servicio** para llamadas máquina a máquina (worker de pagos, importador, futuro bot de Telegram).
-- **Tema claro/oscuro y posición del menú** se guardan en `localStorage` del navegador (`crm-theme`, `crm-nav`).
-- **Una sola tabla `reserva`** para cotización y venta.
-- **Entorno único por ahora**: una D1, se vaciará antes de producción real. Un entorno de staging separado se arma después del lanzamiento.
-- **Zona horaria**: Cancún es UTC−5 fijo (sin horario de verano). `created_at` y demás marcas están en UTC; se muestran en `America/Cancun`.
-- **Todo el texto que escribe el cliente se pinta con `textContent`** (nunca `innerHTML`): el nombre viene del formulario público.
-- **Entrega del trabajo**: por fases, con el código pegable en el chat (cambios puntuales con su ubicación), probado antes de entregarlo.
+- Auth propia con sesiones en D1; cookie `crm_session`; panel y API en subdominios hermanos; token de servicio máquina a máquina.
+- Admin único garantizado por la base; permisos por usuario; la API es la autoridad y el panel solo oculta.
+- Configuración: catálogo en código, la base guarda solo cambios; los secretos nunca van a la base.
+- Notificaciones: una sola tabla como cola y registro; interruptor general apagado por defecto y destinatario de prueba.
+- Páginas públicas (opinión, estado, voucher): sin cookies, el permiso es el token; un solo mensaje de error; límites de intentos.
+  Se conserva la comprobación de origen del formulario (en local con `wrangler dev` da 403; probar en línea).
+- El voucher no se guarda: se regenera con datos del CRM (D53 a D58).
+- Stripe: solo lectura, a través del worker, sin reembolsos ni conciliación hasta que el cliente los pida (D65, D66).
+- Zona horaria: Cancún es UTC−5 fijo; `created_at` en UTC.
+- Todo texto del cliente se pinta escapado (nunca HTML crudo).
+- Entrega por fases con código pegable y pruebas en PowerShell: local → worker de pruebas → producción.
 
 ---
 
 ## 6. Limitaciones conocidas
 
-- **Dedupe de clientes solo por email**: la misma persona con dos correos son dos clientes; un mismo correo usado con nombres
-  distintos queda con el primer nombre. No hay fusionar ni borrar clientes.
-- **Varios vehículos**: `34 × CLASSIC SEDAN` se guarda como el tipo de vehículo y la cantidad queda en `notas`. Una mezcla
-  (`2 × A + 1 × B`) cae en `custom` con el texto en `notas`. El modelo correcto es una tabla `reserva_vehiculo`.
-- **Moneda**: la ingesta asume `USD` aunque el cliente pague en MXN/CAD.
-- **Total por cliente** suma solo reservas vendidas, no canceladas, en USD.
-- Cotizaciones sin fecha (chatbot) se guardan con fecha vacía: hay que completarla al editar.
-- Pasajeros `?` se guardan como 1.
-- Las horas/fechas que ya estaban en D1 con formato `2:02 PM` (reservas de prueba anteriores a la normalización) no se corrigen solas.
-- Wrangler está en 3.x; el aviso de "desactualizado" es cosmético (subir a 4 choca con el adaptador de Astro).
+- Dedupe de clientes solo por email; no hay fusionar ni borrar clientes.
+- Varios vehículos: se guarda el tipo y la cantidad en `notas` (falta `reserva_vehiculo`).
+- Reservas anteriores a la corrección de moneda conservan USD; se corrigen al reimportar el Sheet.
+- Cotizaciones del chatbot sin fecha se guardan con fecha vacía.
+- Cloudflare **Workers gratis**: 10 ms de CPU y 100,000 peticiones al día. Pasar a **Workers Paid** antes del lanzamiento
+  (y antes de WhatsApp).
+- La sección Stripe del Panel requiere `reservas.ver` y `pagos.ver`.
+- Wrangler 3.x: el aviso de versión es cosmético.
 
 ---
 
-## 7. Pendiente / siguientes fases
+## 7. Pendiente
 
-1. **Cupones** (siguiente). Decisión tomada: los administra el CRM en lugar de la variable `VALID_COUPONS` del worker. Cada cupón con
-   dos listas: en qué páginas **aparece** y en cuáles se **acepta** (la clave de página sale de las anclas / landings). El worker
-   consultaría al CRM con respaldo a la variable si el CRM no responde. Existe la tabla `cupon` sin uso. Requiere diseño previo.
-2. **Correos (Resend) y comentarios verificados.** Al cortar Sheets/Apps Script, el CRM debe mandar los correos de confirmación
-   (hoy los manda Apps Script) y registrarlos en `log_notificacion`. Comentarios: se pide **automáticamente al terminar el servicio**
-   = duración estimada del trayecto + 1 h de margen (en redondo, desde el regreso), hora de Cancún; enlace único por reserva; solo
-   quien tuvo una reserva completada puede comentar; aprobación en el CRM; salida en el formato del pool de reseñas del sitio
-   (`zones[]`, `tags[]`, bilingüe). La duración se estima con `lat/lng` de las anclas (columna `reserva.duracion_min`, editable).
-   **Excluir `fuente = 'importada'`** del envío automático para no escribirle a clientes de reservas históricas.
-3. **Inventario** (comestibles para el plan Luxury, aún no disponible en el sitio): `producto`, `movimiento_inventario`,
-   `reserva_item`; `reserva.monto` sigue siendo el total.
-4. **Importar el Sheet real** con `import-sheet.mjs` (ya probado con datos de prueba) y vaciar la base de pruebas antes.
-5. Fusionar/borrar clientes duplicados; filtros por zona, fuente y landing en la lista de reservas; paginación.
-6. Aplicar roles (`admin` vs `agente`) en los endpoints; alta de usuarios desde el panel.
-7. Bot de Telegram como cliente auxiliar de la misma API (con token de servicio); el CRM siempre tiene prioridad.
-8. Modelo `reserva_vehiculo` para varios vehículos; moneda por reserva.
-9. Staging separado después del lanzamiento; cuando el worker de producción se copie, agregar el binding `CRM_SERVICE`.
+1. **Probar en línea:** 4.5 (migración 0016 remota, deploy de API y panel, `/voucher-datos` del worker, página del sitio, botón del
+   correo, `/enlace`), 9.1 con usuarios de distintos permisos, 9.2 con Stripe en modo de prueba, y las fases 2, 5 y 6.
+2. **Fase 7 WhatsApp** (cuestionario en `docs/WHATSAPP-PREGUNTAS.md`).
+3. **Hito de lanzamiento:** importar el Sheet real con una base vacía, verificar el dominio en Resend, apagar los correos de
+   Apps Script y las alertas del worker, cerrar cupones (desactivar TESTXELHA), confirmar `TIPO_CAMBIO_MXN` y `TIPO_CAMBIO_CAD`,
+   cambiar `PAYMENTS_WORKER_URL` y `voucher.sitio_url` a producción, crear `STRIPE_LECTURA_KEY`, pasar a Workers Paid.
+4. **Seguridad:** rotar `CRM_API_TOKEN` si alguna vez se pegó el valor real en un chat o archivo compartido.
+5. **En pausa hasta que el cliente lo pida:** 8A hoja de operación, 9.3 a 9.5 (webhooks, conciliación, reportes), fases 10 y 11.
+6. Fase 8: fusionar clientes, cierre de servicios, `reserva_vehiculo`, filtros y paginación.
 
 ---
 
 ## 8. Cómo retomar en otro chat
 
-1. Adjuntar `README.md` y este archivo.
-2. Decir qué fase sigue (por ejemplo "Cupones") y que se trabaja **arquitectura primero, luego código pegable por fases**.
-3. Pegar solo los archivos que se vayan a modificar (o pedirlos por ruta de este mapa).
-4. Datos de ejemplo útiles: filas del Sheet, `zoneAnchors.json` y el código actual del worker de pagos.
+1. Adjuntar `README.md`, este archivo y el documento maestro.
+2. Decir en qué fase se va y que se trabaja **arquitectura primero, luego código pegable por subfases con pruebas en PowerShell**.
+3. Pegar solo los archivos que se vayan a modificar (el Apéndice D del documento maestro lista los habituales por fase).
+4. Nunca pegar tokens ni llaves reales; `wrangler d1 execute` se corre desde `api/`.

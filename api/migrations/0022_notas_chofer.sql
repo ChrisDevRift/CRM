@@ -1,0 +1,1 @@
+ALTER TABLE reserva ADD COLUMN notas_chofer TEXT;

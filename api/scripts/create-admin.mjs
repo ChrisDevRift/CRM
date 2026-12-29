@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+//api/scripts/create-admin.mjs
 // Crea un usuario del CRM, o le cambia la contraseña si el correo ya existe.
 //
 // Uso:   node scripts/create-admin.mjs "Nombre Apellido" correo@empresa.com [admin|agente]

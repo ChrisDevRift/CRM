@@ -1,0 +1,471 @@
+---
+// panel/src/components/ProductoForm.astro
+interface Props {
+  modo: "nuevo" | "editar";
+  id?: string;
+}
+const { modo, id = "" } = Astro.props;
+---
+
+<div id="pf-root" data-modo={modo} data-id={id}>
+  <p id="pf-msg" class="muted">Cargando…</p>
+
+  <div id="pf-contenido" hidden>
+    <a class="volver" href="/productos">← Productos</a>
+    <h1 id="pf-titulo">{modo === "nuevo" ? "Nuevo producto" : "Producto"}</h1>
+    <p id="pf-solo-lectura" class="muted" hidden>
+      Solo lectura: no tienes permiso para editar productos.
+    </p>
+
+    <form id="pf-form" class="form">
+      <h2>Datos</h2>
+      <div class="rejilla">
+        <label class="campo">
+          <span>Código (corto y fijo; no se puede cambiar después)</span>
+          <input
+            name="codigo"
+            maxlength="30"
+            autocapitalize="characters"
+            required
+            disabled={modo === "editar"}
+          />
+        </label>
+        <label class="campo">
+          <span>Categoría</span>
+          <select name="categoria_id"></select>
+        </label>
+        <label class="campo">
+          <span>Nombre (español)</span>
+          <input name="nombre_es" maxlength="100" required />
+        </label>
+        <label class="campo">
+          <span>Nombre (inglés)</span>
+          <input name="nombre_en" maxlength="100" required />
+        </label>
+        <label class="campo">
+          <span>Descripción (español, opcional)</span>
+          <textarea name="descripcion_es" rows="2" maxlength="500"></textarea>
+        </label>
+        <label class="campo">
+          <span>Descripción (inglés, opcional)</span>
+          <textarea name="descripcion_en" rows="2" maxlength="500"></textarea>
+        </label>
+      </div>
+
+      <section class="grupo">
+        <h2>Precio</h2>
+        <p class="muted">
+          Se define en USD. Si dejas MXN o CAD vacíos, se calculan con la regla
+          del negocio (MXN = USD × 18.5; CAD = MXN ÷ 11.5).
+        </p>
+        <div class="rejilla rejilla--3">
+          <label class="campo">
+            <span>Precio USD</span>
+            <input
+              name="precio_usd"
+              type="number"
+              min="0"
+              step="0.01"
+              required
+            />
+          </label>
+          <label class="campo">
+            <span>Precio fijo MXN (opcional)</span>
+            <input name="precio_mxn" type="number" min="0" step="1" />
+            <small id="hint-mxn" class="hint"></small>
+          </label>
+          <label class="campo">
+            <span>Precio fijo CAD (opcional)</span>
+            <input name="precio_cad" type="number" min="0" step="1" />
+            <small id="hint-cad" class="hint"></small>
+          </label>
+          <label class="campo">
+            <span>Costo interno USD (solo lo ven quienes editan productos)</span
+            >
+            <input name="costo_usd" type="number" min="0" step="0.01" />
+          </label>
+        </div>
+      </section>
+
+      <section class="grupo">
+        <h2>Reglas</h2>
+        <div class="rejilla rejilla--3">
+          <label class="campo">
+            <span>Unidad</span>
+            <input name="unidad" maxlength="20" value="pieza" required />
+          </label>
+          <label class="campo">
+            <span>Máximo por reserva</span>
+            <input
+              name="cantidad_max"
+              type="number"
+              min="1"
+              max="1000"
+              step="1"
+              value="20"
+              required
+            />
+          </label>
+          <label class="campo">
+            <span>Orden en la lista</span>
+            <input name="orden" type="number" step="1" value="0" />
+          </label>
+        </div>
+        <div class="checks">
+          <label class="check"
+            ><input name="activo" type="checkbox" checked /><span
+              >Activo (disponible para venderse)</span
+            ></label
+          >
+          <label class="check"
+            ><input name="restringido_edad" type="checkbox" /><span
+              >Solo para mayores de edad (pide confirmar la mayoría de edad al
+              reservar)</span
+            ></label
+          >
+        </div>
+        <p id="hint-edad" class="aviso" hidden>
+          Antes de ofrecer bebidas con alcohol en el sitio, confirma los
+          requisitos legales y de licencia aplicables en Quintana Roo.
+        </p>
+      </section>
+
+      <p id="pf-error" class="error" role="alert" hidden></p>
+      <div class="acciones">
+        <button type="submit" id="pf-guardar"
+          >{modo === "nuevo" ? "Crear producto" : "Guardar"}</button
+        >
+      </div>
+    </form>
+  </div>
+</div>
+
+<style>
+  h1 {
+    font-size: 1.5rem;
+    font-weight: 600;
+    margin: 8px 0 24px;
+  }
+  h2 {
+    font-size: 0.95rem;
+    font-weight: 600;
+    margin: 0 0 8px;
+  }
+  .muted {
+    color: var(--text-muted);
+    font-size: 0.9rem;
+  }
+  .volver {
+    font-size: 0.85rem;
+    color: var(--text-muted);
+    text-decoration: none;
+  }
+  .volver:hover {
+    color: var(--accent);
+  }
+  .form {
+    max-width: 820px;
+  }
+  .rejilla {
+    display: grid;
+    grid-template-columns: repeat(2, 1fr);
+    gap: 14px 20px;
+  }
+  .rejilla--3 {
+    grid-template-columns: repeat(3, 1fr);
+  }
+  .campo {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+  }
+  .campo span {
+    font-size: 0.85rem;
+    color: var(--text-muted);
+  }
+  .campo input:not([type="checkbox"]),
+  .campo select,
+  .campo textarea {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    color: var(--text);
+    border-radius: var(--radius);
+    padding: 8px 10px;
+    font-family: var(--font-body);
+    font-size: 0.9rem;
+  }
+  .campo textarea {
+    resize: vertical;
+  }
+  .hint {
+    color: var(--text-muted);
+    font-size: 0.78rem;
+    min-height: 1em;
+  }
+  .grupo {
+    border-top: 1px solid var(--border);
+    margin-top: 28px;
+    padding-top: 20px;
+  }
+  .checks {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    margin-top: 16px;
+  }
+  .check {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    font-size: 0.9rem;
+  }
+  .aviso {
+    background: var(--surface-2);
+    border-left: 3px solid var(--accent);
+    padding: 10px 14px;
+    font-size: 0.85rem;
+    margin-top: 12px;
+  }
+  .error {
+    color: var(--error);
+    font-size: 0.9rem;
+    margin-top: 20px;
+  }
+  .acciones {
+    margin-top: 24px;
+  }
+  .acciones button {
+    background: var(--accent);
+    color: var(--on-accent);
+    border: none;
+    border-radius: var(--radius);
+    padding: 10px 22px;
+    font-weight: 600;
+    font-size: 0.9rem;
+    cursor: pointer;
+  }
+  .acciones button:hover {
+    background: var(--accent-hover);
+  }
+  .acciones button:disabled {
+    opacity: 0.6;
+    cursor: default;
+  }
+  @media (max-width: 700px) {
+    .rejilla,
+    .rejilla--3 {
+      grid-template-columns: 1fr;
+    }
+  }
+</style>
+
+<script>
+  import { API_URL } from "../lib/api";
+  import { confirmarGuardado } from "../lib/aviso";
+
+  // Tasas configuradas en Configuración (se cargan al abrir la página).
+  let tasas = { mxn_por_usd: 18.5, mxn_por_cad: 11.5 };
+
+  const raiz = document.querySelector<HTMLDivElement>("#pf-root")!;
+  const modo = raiz.dataset.modo;
+  const id = raiz.dataset.id;
+  const form = document.querySelector<HTMLFormElement>("#pf-form")!;
+  const el = (s: string) => document.querySelector<HTMLElement>(s)!;
+  type Control = HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement;
+  const campo = (n: string) => form.elements.namedItem(n) as Control;
+
+  const TEXTOS = [
+    "nombre_es",
+    "nombre_en",
+    "descripcion_es",
+    "descripcion_en",
+    "unidad",
+  ];
+  const NUMEROS = [
+    "precio_usd",
+    "precio_mxn",
+    "precio_cad",
+    "costo_usd",
+    "cantidad_max",
+    "orden",
+  ];
+
+  let usuario: { rol: string; permisos?: string[] } | null = null;
+  const puede = (p: string) =>
+    !!usuario &&
+    (usuario.rol === "admin" || (usuario.permisos ?? []).includes(p));
+
+  let inicial: Record<string, unknown> = {};
+
+  function valores(): Record<string, unknown> {
+    const v: Record<string, unknown> = {};
+    for (const n of TEXTOS) v[n] = campo(n).value.trim();
+    for (const n of NUMEROS) v[n] = campo(n).value.trim();
+    v.categoria_id = campo("categoria_id").value;
+    v.activo = (campo("activo") as HTMLInputElement).checked;
+    v.restringido_edad = (
+      campo("restringido_edad") as HTMLInputElement
+    ).checked;
+    return v;
+  }
+
+  function mostrarError(t: string) {
+    const e = el("#pf-error");
+    e.textContent = t;
+    e.hidden = false;
+  }
+
+  function actualizarHints() {
+    const crudo = campo("precio_usd").value;
+    const usd = Number(crudo);
+    const valido = crudo !== "" && Number.isFinite(usd) && usd >= 0;
+    el("#hint-mxn").textContent =
+      campo("precio_mxn").value !== ""
+        ? "Precio fijo en MXN."
+        : valido
+          ? `Se calculará: ${Math.round(usd * tasas.mxn_por_usd)} MXN`
+          : "";
+    el("#hint-cad").textContent =
+      campo("precio_cad").value !== ""
+        ? "Precio fijo en CAD."
+        : valido
+          ? `Se calculará: ${Math.round((usd * tasas.mxn_por_usd) / tasas.mxn_por_cad)} CAD`
+          : "";
+    el("#hint-edad").hidden = !(campo("restringido_edad") as HTMLInputElement)
+      .checked;
+  }
+
+  async function cargar() {
+    const [rk, rp] = await Promise.all([
+      fetch(`${API_URL}/productos/categorias`, { credentials: "include" }),
+      modo === "editar"
+        ? fetch(`${API_URL}/productos/${id}`, { credentials: "include" })
+        : Promise.resolve(null),
+    ]);
+    if (rk.status === 401 || rp?.status === 401) {
+      window.location.href = "/login";
+      return;
+    }
+    if (rk.status === 403 || rp?.status === 403) {
+      el("#pf-msg").textContent = "No tienes permiso para ver los productos.";
+      return;
+    }
+    if (!rk.ok || (rp && !rp.ok)) {
+      el("#pf-msg").textContent =
+        rp && rp.status === 404
+          ? "No se encontró el producto."
+          : "No se pudo cargar.";
+      return;
+    }
+    const rt = await fetch(`${API_URL}/config/publica`, {
+      credentials: "include",
+    }).catch(() => null);
+    if (rt && rt.ok) {
+      const t = await rt.json();
+      tasas = { mxn_por_usd: t.mxn_por_usd, mxn_por_cad: t.mxn_por_cad };
+    }
+    const { categorias } = await rk.json();
+    const sel = campo("categoria_id") as HTMLSelectElement;
+    sel.replaceChildren(new Option("Sin categoría", ""));
+    for (const k of categorias)
+      sel.append(
+        new Option(k.nombre_es + (k.activo ? "" : " (inactiva)"), String(k.id)),
+      );
+
+    if (rp) {
+      const { producto: p } = await rp.json();
+      el("#pf-titulo").textContent = p.nombre_es;
+      campo("codigo").value = p.codigo;
+      campo("categoria_id").value =
+        p.categoria_id === null ? "" : String(p.categoria_id);
+      for (const n of [...TEXTOS, ...NUMEROS])
+        campo(n).value =
+          p[n] === null || p[n] === undefined ? "" : String(p[n]);
+      (campo("activo") as HTMLInputElement).checked = p.activo === 1;
+      (campo("restringido_edad") as HTMLInputElement).checked =
+        p.restringido_edad === 1;
+    }
+
+    inicial = valores();
+    actualizarHints();
+
+    // Sin permiso de edición: el formulario queda de solo lectura.
+    if (!puede("productos.editar")) {
+      form
+        .querySelectorAll<Control>("input, select, textarea")
+        .forEach((c) => (c.disabled = true));
+      el("#pf-guardar").hidden = true;
+      el("#pf-solo-lectura").hidden = false;
+    }
+
+    el("#pf-msg").hidden = true;
+    el("#pf-contenido").hidden = false;
+  }
+
+  document.addEventListener("auth-ready", (e) => {
+    usuario = (e as CustomEvent).detail.usuario;
+    cargar();
+  });
+  form.addEventListener("input", actualizarHints);
+
+  form.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    el("#pf-error").hidden = true;
+    const boton = el("#pf-guardar") as HTMLButtonElement;
+
+    let url = `${API_URL}/productos`;
+    let metodo = "POST";
+    let cuerpo: Record<string, unknown>;
+
+    if (modo === "nuevo") {
+      cuerpo = { codigo: campo("codigo").value.trim(), ...valores() };
+    } else {
+      const actual = valores();
+      cuerpo = {};
+      for (const k of Object.keys(actual))
+        if (String(actual[k]) !== String(inicial[k])) cuerpo[k] = actual[k];
+      if (!Object.keys(cuerpo).length)
+        return mostrarError("No hay cambios que guardar.");
+      url = `${API_URL}/productos/${id}`;
+      metodo = "PATCH";
+    }
+
+    boton.disabled = true;
+    const res = await fetch(url, {
+      method: metodo,
+      credentials: "include",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(cuerpo),
+    }).catch(() => null);
+    boton.disabled = false;
+
+    if (res && res.status === 401) {
+      window.location.href = "/login";
+      return;
+    }
+    const data = res ? await res.json().catch(() => ({})) : {};
+    if (!res || !res.ok)
+      return mostrarError(
+        data.error ?? "No se pudo guardar. Intenta de nuevo.",
+      );
+
+    if (modo === "nuevo") {
+      await confirmarGuardado({
+        titulo: "Producto creado",
+        mensaje: `El producto ${cuerpo.codigo} se creó correctamente.`,
+        volverHref: "/productos",
+        volverTexto: "Volver a Productos",
+        seguirTexto: "Seguir editando",
+        seguirHref: `/productos/${data.id}`,
+      });
+      return;
+    }
+    inicial = valores();
+    await confirmarGuardado({
+      mensaje: "Los cambios del producto se guardaron correctamente.",
+      volverHref: "/productos",
+      volverTexto: "Volver a Productos",
+      seguirTexto: "Seguir editando",
+    });
+  });
+</script>

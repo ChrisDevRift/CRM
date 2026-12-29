@@ -6,13 +6,16 @@ import AppLayout from "../../layouts/AppLayout.astro";
 <AppLayout title="Reservas">
   <div class="barra">
     <h1>Reservas</h1>
-    <a class="boton-nueva" href="/reservas/nueva">Nueva reserva</a>
+    <a class="boton-nueva" href="/reservas/nueva" data-permiso="reservas.crear">
+      Nueva reserva
+    </a>
   </div>
   <div class="filtros">
     <select id="f-estado" aria-label="Estado">
       <option value="">Todos los estados</option>
       <option value="cotizacion_pendiente">Cotización pendiente</option>
       <option value="cotizacion_respondida">Cotización respondida</option>
+      <option value="nueva">Nueva</option>
       <option value="confirmada">Confirmada</option>
       <option value="completada">Completada</option>
       <option value="cancelada">Cancelada</option>
@@ -36,7 +39,9 @@ import AppLayout from "../../layouts/AppLayout.astro";
       <span>Estado</span>
       <span>Monto</span>
     </div>
-    <p id="lista-msg" class="muted">Cargando…</p>
+    <p id="lista-msg" class="muted">
+      Cargando…
+    </p>
     <div id="lista-filas"></div>
   </div>
 </AppLayout>
@@ -145,6 +150,21 @@ import AppLayout from "../../layouts/AppLayout.astro";
   .lista :global(.fila__estado--cancelada) {
     color: var(--error);
   }
+  .lista :global(.fila__estado--nueva) {
+    color: var(--text);
+    font-weight: 700;
+  }
+  .lista :global(.fila__estado--nueva)::before {
+    content: "● ";
+    color: var(--accent);
+  }
+  .lista :global(.fila__vencida) {
+    color: var(--error);
+    font-size: 0.75rem;
+    font-weight: 600;
+    margin-left: 6px;
+  }
+  
 </style>
 
 <script>
@@ -153,6 +173,7 @@ import AppLayout from "../../layouts/AppLayout.astro";
     ESTADO_LABELS,
     TIPO_VIAJE_LABELS,
     formatearMonto,
+    formatearHora,
   } from "../../lib/labels";
 
   const listaFilas = document.querySelector<HTMLDivElement>("#lista-filas")!;
@@ -175,17 +196,49 @@ import AppLayout from "../../layouts/AppLayout.astro";
           "'": "&#39;",
         })[c]!,
     );
-  type Reserva = {
+  type Grupo = {
     id: number;
     codigo: string;
+    primero_id: number;
     cliente_nombre: string;
-    fecha_servicio: string;
-    hora_servicio: string;
+    traslados: number;
+    vivos: number;
+    pagados: number;
+    es_venta: number;
+    faltan: number;
+    fecha_inicio: string;
+    fecha_fin: string;
+    primera_hora: string | null;
     tipo_viaje: string;
     estado: string;
     monto: number;
+    monto_todos: number;
     moneda: string;
   };
+  // Cancún es UTC-5 fijo. Una "Nueva" cuyo último servicio ya pasó necesita que alguien la resuelva.
+  const hoy = new Date(Date.now() - 5 * 3600 * 1000).toISOString().slice(0, 10);
+  const vencida = (g: Grupo) => g.estado === "nueva" && g.fecha_fin < hoy;
+  const sinChofer = (g: Grupo) =>
+    g.es_venta === 1 &&
+    ["nueva", "confirmada"].includes(g.estado) &&
+    Number(g.faltan) > 0;
+  const servicio = (g: Grupo) =>
+    g.traslados > 1
+      ? g.fecha_inicio === g.fecha_fin
+        ? g.fecha_inicio
+        : `${g.fecha_inicio} → ${g.fecha_fin}`
+      : `${g.fecha_inicio} · ${formatearHora(g.primera_hora ?? "")}`;
+  const tipo = (g: Grupo) =>
+    g.traslados > 1
+      ? `Multi-ruta · ${g.traslados}` +
+        (g.vivos < g.traslados ? ` (${g.traslados - g.vivos} canc.)` : "")
+      : (TIPO_VIAJE_LABELS[g.tipo_viaje] ?? g.tipo_viaje);
+  const pagoTxt = (g: Grupo) =>
+    g.es_venta === 1 && g.vivos > 0 && g.pagados < g.vivos
+      ? g.pagados > 0
+        ? "Pago parcial"
+        : "Sin pagar"
+      : "";
 
   async function cargar() {
     msg.hidden = false;
@@ -198,7 +251,7 @@ import AppLayout from "../../layouts/AppLayout.astro";
     if (fHasta.value) params.set("hasta", fHasta.value);
     if (fQ.value.trim()) params.set("q", fQ.value.trim());
 
-    const res = await fetch(`${API_URL}/reservas?${params.toString()}`, {
+    const res = await fetch(`${API_URL}/grupos?${params.toString()}`, {
       credentials: "include",
     });
 
@@ -211,25 +264,26 @@ import AppLayout from "../../layouts/AppLayout.astro";
       return;
     }
 
-    const { reservas }: { reservas: Reserva[] } = await res.json();
+    const { grupos }: { grupos: Grupo[] } = await res.json();
 
-    if (!reservas.length) {
+    if (!grupos.length) {
       msg.textContent = "No hay reservas con esos filtros.";
       return;
     }
     msg.hidden = true;
 
-    for (const r of reservas) {
+    for (const g of grupos) {
       const fila = document.createElement("a");
-      fila.href = `/reservas/${r.id}`;
+      fila.href = `/reservas/${g.primero_id}`;
       fila.className = "fila";
-      fila.innerHTML = `
-        <span class="fila__codigo">${esc(r.codigo)}</span>
-        <span>${esc(r.cliente_nombre)}</span>
-        <span>${esc(r.fecha_servicio)} · ${esc(r.hora_servicio)}</span>
-        <span>${esc(TIPO_VIAJE_LABELS[r.tipo_viaje] ?? r.tipo_viaje)}</span>
-        <span class="fila__estado fila__estado--${esc(r.estado)}">${esc(ESTADO_LABELS[r.estado] ?? r.estado)}</span>
-        <span class="fila__monto">${esc(formatearMonto(r.monto, r.moneda))}</span>
+      const monto = g.vivos > 0 ? g.monto : g.monto_todos;
+      fila.innerHTML = ` 
+        <span class="fila__codigo">${esc(g.codigo)}</span>
+        <span>${esc(g.cliente_nombre)}</span>
+        <span>${esc(servicio(g))}</span>
+        <span>${esc(tipo(g))}</span>
+        <span class="fila__estado fila__estado--${esc(g.estado)}">${esc(ESTADO_LABELS[g.estado] ?? g.estado)}${vencida(g) ? ' <span class="fila__vencida">Vencida</span>' : ""}${sinChofer(g) ? ' <span class="fila__vencida">Sin chofer</span>' : ""}${pagoTxt(g) ? ` <span class="fila__vencida">${pagoTxt(g)}</span>` : ""}</span>
+        <span class="fila__monto">${esc(formatearMonto(monto, g.moneda))}</span>
       `;
       listaFilas.appendChild(fila);
     }

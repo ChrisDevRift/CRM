@@ -1,0 +1,95 @@
+---
+// panel/src/pages/conciliacion.astro
+import AppLayout from "../layouts/AppLayout.astro";
+---
+
+<AppLayout title="Conciliación">
+  <div class="conc-top">
+    <h1>Conciliación Stripe ↔ CRM</h1>
+    <select id="conc-dias" class="boton-sec">
+      <option value="7">Últimos 7 días</option>
+      <option value="30" selected>Últimos 30 días</option>
+      <option value="90">Últimos 90 días</option>
+    </select>
+    <button id="conc-act" class="boton-sec" type="button">Actualizar</button>
+  </div>
+  <p id="conc-msg" class="muted">Cargando…</p>
+  <div id="conc-res" class="conc-chips" hidden></div>
+  <div id="conc-lista"></div>
+</AppLayout>
+
+<style is:global>
+  .conc-top { display: flex; gap: 0.6rem; align-items: center; flex-wrap: wrap; margin-bottom: 0.8rem; }
+  .conc-top h1 { margin: 0 auto 0 0; }
+  .conc-chips { display: flex; gap: 0.5rem; flex-wrap: wrap; margin-bottom: 0.8rem; }
+  .conc-chip { background: var(--surface-2); border: 1px solid var(--border); border-radius: var(--radius); padding: 0.3rem 0.7rem; font-size: 0.85rem; }
+  .conc-chip--mal { border-color: var(--error); color: var(--error); }
+  .conc-fila { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius-lg); padding: 0.7rem 0.9rem; margin-bottom: 0.5rem; display: grid; gap: 0.25rem; }
+  .conc-fila__tipo { font-weight: 600; }
+  .conc-fila__det { color: var(--text-muted); font-size: 0.85rem; }
+  .conc-fila a { color: var(--accent); }
+</style>
+
+<script>
+  import { API_URL } from "../lib/api";
+  import { formatearMonto } from "../lib/labels";
+
+  const $ = (s: string) => document.querySelector(s) as HTMLElement;
+  const esc = (v: unknown) =>
+    String(v ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]!);
+  const TIPOS: Record<string, string> = {
+    stripe_sin_crm: "Cobrado en Stripe, sin pago en el CRM",
+    crm_sin_stripe: "Pago en el CRM sin cobro en Stripe",
+    enlace_sin_confirmar: "Enlace pagado en Stripe, sin confirmar en el CRM",
+    monto: "Monto o moneda distintos",
+    reembolso: "Reembolso distinto",
+  };
+  const m = (x: any) => (x ? formatearMonto(x.monto, x.moneda) : "—");
+
+  async function cargar(fresco = false) {
+    const msg = $("#conc-msg");
+    msg.hidden = false;
+    msg.textContent = "Consultando Stripe…";
+    $("#conc-res").hidden = true;
+    $("#conc-lista").innerHTML = "";
+    const dias = ($("#conc-dias") as HTMLSelectElement).value;
+    const res = await fetch(`${API_URL}/pagos/conciliacion?dias=${dias}${fresco ? "&fresco=1" : ""}`, { credentials: "include" }).catch(() => null);
+    if (!res) { msg.textContent = "No se pudo conectar."; return; }
+    if (res.status === 401) { window.location.href = "/login"; return; }
+    if (res.status === 403) { msg.textContent = "No tienes permiso para ver esta página."; return; }
+    const d = await res.json().catch(() => ({}));
+    if (!res.ok) { msg.textContent = d.error || "No se pudo conciliar."; return; }
+
+    msg.hidden = true;
+    const n = d.resumen.diferencias;
+    $("#conc-res").hidden = false;
+    $("#conc-res").innerHTML =
+      `<span class="conc-chip">${d.resumen.sesiones} cobros en Stripe</span>` +
+      `<span class="conc-chip ${n ? "conc-chip--mal" : ""}">${n ? n + " diferencia(s)" : "Todo conciliado"}</span>` +
+      `<span class="conc-chip">Stripe: ${d.modo}</span>` +
+      (d.truncado ? `<span class="conc-chip conc-chip--mal">Más de 300 cobros: lista parcial</span>` : "");
+    $("#conc-lista").innerHTML = d.diferencias
+      .map((x: any) => {
+        const cod = x.reservaId
+          ? `<a href="/reservas/${x.reservaId}">${esc(x.codigo)}</a>`
+          : esc(x.codigo || "sin código");
+        const st = x.pi
+          ? ` · <a href="https://dashboard.stripe.com/${d.modo === "real" ? "" : "test/"}payments/${esc(x.pi)}" target="_blank" rel="noopener">Ver en Stripe</a>`
+          : "";
+        const reemb =
+          x.tipo === "reembolso"
+            ? ` · Reembolsado: Stripe ${m({ monto: x.stripe.reembolsado, moneda: x.stripe.moneda })} / CRM ${m({ monto: x.crm.reembolsado, moneda: x.stripe.moneda })}`
+            : "";
+        return `<div class="conc-fila">
+          <span class="conc-fila__tipo">${esc(TIPOS[x.tipo] || x.tipo)}</span>
+          <span>${cod} · ${esc(x.fecha)}${x.correo ? " · " + esc(x.correo) : ""}${st}</span>
+          <span class="conc-fila__det">Stripe: ${m(x.stripe)} · CRM: ${m(x.crm)}${reemb}</span>
+        </div>`;
+      })
+      .join("");
+  }
+
+  $("#conc-dias").addEventListener("change", () => cargar());
+  $("#conc-act").addEventListener("click", () => cargar(true));
+  cargar();
+</script>

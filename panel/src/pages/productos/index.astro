@@ -1,0 +1,240 @@
+---
+// panel/src/pages/productos/index.astro
+import AppLayout from '../../layouts/AppLayout.astro';
+---
+<AppLayout title="Productos">
+  <div class="barra">
+    <h1>Productos</h1>
+    <div class="barra__botones">
+      <a class="sec" href="/productos/categorias">Categorías</a>
+      <a class="nuevo" href="/productos/nuevo" data-permiso="productos.editar">Nuevo producto</a>
+    </div>
+  </div>
+
+  <div class="filtros">
+    <input id="f-q" type="search" placeholder="Código o nombre" aria-label="Buscar" />
+    <select id="f-categoria" aria-label="Categoría">
+      <option value="">Todas las categorías</option>
+    </select>
+    <select id="f-activo" aria-label="Estado">
+      <option value="">Todos</option>
+      <option value="1">Activos</option>
+      <option value="0">Inactivos</option>
+    </select>
+  </div>
+
+  <div class="lista">
+    <div class="fila fila--header">
+      <span>Código</span>
+      <span>Producto</span>
+      <span>Categoría</span>
+      <span class="fila__num">USD</span>
+      <span class="fila__num">MXN</span>
+      <span class="fila__num">CAD</span>
+      <span>Estado</span>
+    </div>
+    <p id="lista-msg" class="muted">Cargando…</p>
+    <div id="lista-filas"></div>
+  </div>
+</AppLayout>
+
+<style>
+  .barra {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    margin-bottom: 20px;
+  }
+  .barra h1 {
+    font-size: 1.5rem;
+    font-weight: 600;
+    margin: 0;
+  }
+  .barra__botones {
+    display: flex;
+    gap: 10px;
+  }
+  .nuevo {
+    background: var(--accent);
+    color: var(--on-accent);
+    border-radius: var(--radius);
+    padding: 8px 16px;
+    font-weight: 600;
+    font-size: 0.9rem;
+    text-decoration: none;
+  }
+  .nuevo:hover {
+    background: var(--accent-hover);
+  }
+  .sec {
+    background: transparent;
+    border: 1px solid var(--border);
+    color: var(--text);
+    border-radius: var(--radius);
+    padding: 8px 16px;
+    font-size: 0.9rem;
+    text-decoration: none;
+  }
+  .sec:hover {
+    border-color: var(--accent);
+    color: var(--accent);
+  }
+  .filtros {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 12px;
+    margin-bottom: 24px;
+  }
+  .filtros input,
+  .filtros select {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    color: var(--text);
+    border-radius: var(--radius);
+    padding: 8px 10px;
+    font-family: var(--font-body);
+    font-size: 0.9rem;
+  }
+  .filtros input[type='search'] {
+    flex: 1;
+    min-width: 200px;
+  }
+  .muted {
+    color: var(--text-muted);
+    font-size: 0.9rem;
+  }
+  .lista {
+    overflow-x: auto;
+  }
+  .lista :global(.fila) {
+    display: grid;
+    grid-template-columns: 140px minmax(200px, 1.4fr) 160px 90px 100px 90px 130px;
+    min-width: 980px;
+    gap: 12px;
+    align-items: center;
+    padding: 12px 4px;
+    border-bottom: 1px solid var(--border);
+    text-decoration: none;
+    color: var(--text);
+    font-size: 0.9rem;
+  }
+  .lista :global(a.fila:hover) {
+    background: var(--surface);
+  }
+  .lista :global(.fila--header) {
+    color: var(--text-muted);
+    font-size: 0.8rem;
+  }
+  .lista :global(.fila__num) {
+    text-align: right;
+  }
+  .lista :global(.fila__apagado) {
+    color: var(--text-muted);
+  }
+  .lista :global(.fila__activo) {
+    color: var(--accent);
+  }
+  .lista :global(.fila span) {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+</style>
+
+<script>
+  import { API_URL } from '../../lib/api';
+  import { formatearMonto } from '../../lib/labels';
+
+  const filas = document.querySelector<HTMLDivElement>('#lista-filas')!;
+  const msg = document.querySelector<HTMLParagraphElement>('#lista-msg')!;
+  const fQ = document.querySelector<HTMLInputElement>('#f-q')!;
+  const fCat = document.querySelector<HTMLSelectElement>('#f-categoria')!;
+  const fActivo = document.querySelector<HTMLSelectElement>('#f-activo')!;
+
+  type P = {
+    id: number;
+    codigo: string;
+    nombre_es: string;
+    categoria_nombre: string | null;
+    activo: number;
+    restringido_edad: number;
+    precios: { USD: number; MXN: number; CAD: number };
+  };
+
+  function celda(texto: string, clase = ''): HTMLSpanElement {
+    const s = document.createElement('span');
+    s.textContent = texto;
+    if (clase) s.className = clase;
+    return s;
+  }
+
+  async function cargarCategorias() {
+    const res = await fetch(`${API_URL}/productos/categorias`, { credentials: 'include' });
+    if (!res.ok) return;
+    const { categorias } = await res.json();
+    for (const c of categorias) fCat.append(new Option(c.nombre_es, String(c.id)));
+  }
+
+  async function cargar() {
+    msg.hidden = false;
+    msg.textContent = 'Cargando…';
+    filas.replaceChildren();
+
+    const params = new URLSearchParams();
+    if (fQ.value.trim()) params.set('q', fQ.value.trim());
+    if (fCat.value) params.set('categoria_id', fCat.value);
+    if (fActivo.value) params.set('activo', fActivo.value);
+
+    const res = await fetch(`${API_URL}/productos?${params}`, { credentials: 'include' });
+    if (res.status === 401) {
+      window.location.href = '/login';
+      return;
+    }
+    if (res.status === 403) {
+      msg.textContent = 'No tienes permiso para ver los productos.';
+      return;
+    }
+    if (!res.ok) {
+      msg.textContent = 'No se pudieron cargar los productos.';
+      return;
+    }
+
+    const { productos }: { productos: P[] } = await res.json();
+    if (!productos.length) {
+      msg.textContent = 'No hay productos con esos filtros.';
+      return;
+    }
+    msg.hidden = true;
+
+    for (const p of productos) {
+      const a = document.createElement('a');
+      a.className = 'fila';
+      a.href = `/productos/${p.id}`;
+      a.append(
+        celda(p.codigo),
+        celda(p.nombre_es),
+        celda(p.categoria_nombre ?? '—', p.categoria_nombre ? '' : 'fila__apagado'),
+        celda(formatearMonto(p.precios.USD, 'USD'), 'fila__num'),
+        celda(formatearMonto(p.precios.MXN, 'MXN'), 'fila__num'),
+        celda(formatearMonto(p.precios.CAD, 'CAD'), 'fila__num'),
+        celda(
+          (p.activo ? 'Activo' : 'Inactivo') + (p.restringido_edad ? ' · +18' : ''),
+          p.activo ? 'fila__activo' : 'fila__apagado',
+        ),
+      );
+      filas.append(a);
+    }
+  }
+
+  document.addEventListener('auth-ready', async () => {
+    await cargarCategorias();
+    cargar();
+  });
+  [fCat, fActivo].forEach((el) => el.addEventListener('change', cargar));
+  let espera: ReturnType<typeof setTimeout>;
+  fQ.addEventListener('input', () => {
+    clearTimeout(espera);
+    espera = setTimeout(cargar, 300);
+  });
+</script>

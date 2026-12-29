@@ -1,0 +1,881 @@
+---
+import AppLayout from "../layouts/AppLayout.astro";
+---
+
+<AppLayout title="Servicios">
+  <div class="sv-barra">
+    <h1>Servicios</h1>
+    <div class="sv-acciones">
+      <button
+        id="sv-prev"
+        type="button"
+        class="sv-btn"
+        aria-label="Día anterior"
+      >
+        ‹
+      </button>
+      <input type="date" id="sv-fecha" data-instant aria-label="Fecha" />
+      <button
+        id="sv-next"
+        type="button"
+        class="sv-btn"
+        aria-label="Día siguiente"
+      >
+        ›
+      </button>
+      <button id="sv-hoy" type="button" class="sv-btn">
+        Hoy
+      </button>
+    </div>
+  </div>
+
+  <p id="sv-msg" class="sv-muted">
+    Cargando…
+  </p>
+
+  <div id="sv-contenido" hidden>
+    <p id="sv-titulo-impresion" class="sv-solo-impresion"></p>
+    <div id="sv-resumen" class="sv-chips"></div>
+
+    <div class="sv-filtros">
+      <div class="sv-vista" role="group" aria-label="Vista">
+        <button type="button" class="sv-btn" data-vista="hora">
+          Por hora
+        </button>
+        <button type="button" class="sv-btn" data-vista="chofer">
+          Por chofer
+        </button>
+      </div>
+      <select id="sv-chofer" aria-label="Chofer">
+        <option value="">Todos los choferes</option>
+      </select>
+      <label class="sv-chk">
+        <input type="checkbox" id="sv-solo-sin" /> Solo sin asignar
+      </label>
+      <button type="button" id="sv-imprimir" class="sv-btn">
+        Imprimir
+      </button>
+    </div>
+
+    <div id="sv-lista"></div>
+  </div>
+  <dialog id="sv-dlg" class="sv-dlg">
+    <h2 id="sv-dlg-tit"></h2>
+    <p id="sv-dlg-sub" class="sv-muted"></p>
+    <div id="sv-dlg-slots"></div>
+    <p id="sv-dlg-msg" class="sv-dlg-msg" hidden></p>
+    <div class="sv-dlg-acc">
+      <button type="button" class="sv-btn" id="sv-dlg-cerrar">
+        Cerrar
+      </button>
+      <button type="button" class="sv-btn sv-btn--on" id="sv-dlg-guardar">
+        Guardar
+      </button>
+    </div>
+  </dialog>
+</AppLayout>
+
+<style is:global>
+  .sv-barra {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 12px;
+    margin-bottom: 18px;
+  }
+  .sv-barra h1 {
+    font-size: 1.5rem;
+    font-weight: 600;
+    margin: 0;
+  }
+  .sv-acciones,
+  .sv-filtros {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+  .sv-filtros {
+    margin: 14px 0 12px;
+  }
+  .sv-btn {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    color: var(--text);
+    border-radius: var(--radius);
+    padding: 7px 12px;
+    font-family: var(--font-body);
+    font-size: 0.9rem;
+    cursor: pointer;
+  }
+  .sv-btn:hover {
+    border-color: var(--accent);
+  }
+  .sv-btn--on {
+    border-color: var(--accent);
+    color: var(--accent);
+  }
+  #sv-chofer {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    color: var(--text);
+    border-radius: var(--radius);
+    padding: 8px 10px;
+    font-family: var(--font-body);
+    font-size: 0.9rem;
+  }
+  .sv-chk {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 0.9rem;
+    color: var(--text-muted);
+    cursor: pointer;
+  }
+  .sv-vista {
+    display: flex;
+    gap: 6px;
+    margin-right: 6px;
+  }
+  .sv-muted {
+    color: var(--text-muted);
+    font-size: 0.9rem;
+  }
+  .sv-solo-impresion {
+    display: none;
+  }
+
+  .sv-chips {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+  .sv-chip {
+    border: 1px solid var(--border);
+    background: var(--surface);
+    border-radius: 999px;
+    padding: 5px 14px;
+    font-size: 0.85rem;
+    color: var(--text-muted);
+  }
+  .sv-chip strong {
+    color: var(--text);
+  }
+  .sv-chip--alerta {
+    border-color: var(--error);
+    color: var(--error);
+  }
+  .sv-chip--alerta strong {
+    color: var(--error);
+  }
+
+  #sv-lista {
+    overflow-x: auto;
+  }
+  .sv-fila {
+    display: grid;
+    grid-template-columns:
+      96px minmax(150px, 1fr) minmax(230px, 1.7fr)
+      120px minmax(210px, 1.3fr);
+    min-width: 920px;
+    gap: 12px;
+    align-items: start;
+    padding: 12px 4px;
+    border-bottom: 1px solid var(--border);
+    font-size: 0.9rem;
+  }
+  .sv-fila--cola {
+    grid-template-columns:
+      96px minmax(150px, 1fr) minmax(230px, 1.7fr)
+      120px minmax(150px, 1fr);
+  }
+  .sv-fila--hecha {
+    opacity: 0.6;
+  }
+  .sv-fila small,
+  .sv-grupo small {
+    display: block;
+    color: var(--text-muted);
+    font-size: 0.78rem;
+    margin-top: 2px;
+  }
+  .sv-fila a {
+    color: var(--text);
+  }
+  .sv-fila a:hover {
+    color: var(--accent);
+  }
+  .sv-hora {
+    font-weight: 600;
+  }
+  .sv-etq {
+    display: inline-block;
+    border: 1px solid var(--border);
+    border-radius: 999px;
+    padding: 1px 8px;
+    font-size: 0.72rem;
+    color: var(--text-muted);
+    margin-top: 4px;
+  }
+  .sv-asig {
+    margin-bottom: 6px;
+  }
+  .sv-falta {
+    color: var(--error);
+    font-weight: 600;
+  }
+  .sv-cobrar {
+    display: inline-block;
+    margin-top: 4px;
+    color: var(--accent);
+    font-weight: 600;
+  }
+  .sv-grupo h2 {
+    font-size: 1.05rem;
+    font-weight: 600;
+    margin: 22px 0 2px;
+  }
+  .sv-grupo h2.sv-sin {
+    color: var(--error);
+  }
+  .sv-btn--mini {
+    padding: 3px 10px;
+    font-size: 0.8rem;
+    margin-top: 6px;
+  }
+  .sv-dlg {
+    background: var(--surface);
+    color: var(--text);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-lg);
+    padding: 18px;
+    width: min(560px, 92vw);
+  }
+  .sv-dlg::backdrop {
+    background: rgba(0, 0, 0, 0.55);
+  }
+  .sv-dlg h2 {
+    font-size: 1.1rem;
+    margin: 0 0 4px;
+  }
+  .sv-slot {
+    display: grid;
+    gap: 6px;
+    padding: 10px 0;
+    border-top: 1px solid var(--border);
+  }
+  .sv-slot select {
+    background: var(--bg);
+    border: 1px solid var(--border);
+    color: var(--text);
+    border-radius: var(--radius);
+    padding: 7px 9px;
+    font-family: var(--font-body);
+    font-size: 0.9rem;
+  }
+  .sv-slot-fila {
+    display: grid;
+    grid-template-columns: 1fr 1fr auto;
+    gap: 8px;
+    align-items: center;
+  }
+  .sv-dlg-msg {
+    border-left: 3px solid var(--error);
+    background: var(--surface-2);
+    padding: 8px 12px;
+    font-size: 0.85rem;
+    border-radius: var(--radius);
+  }
+  .sv-dlg-acc {
+    display: flex;
+    justify-content: flex-end;
+    gap: 8px;
+    margin-top: 12px;
+  }
+  @media print {
+    .nav,
+    .sv-btn--mini,
+    .sv-acciones,
+    .sv-filtros,
+    #sv-msg {
+      display: none !important;
+    }
+    html,
+    body {
+      background: #fff !important;
+      color: #000 !important;
+    }
+    .main,
+    .content {
+      margin: 0 !important;
+      padding: 0 !important;
+      max-width: none !important;
+    }
+    .sv-solo-impresion {
+      display: block;
+      font-size: 1.1rem;
+      font-weight: 600;
+      margin: 0 0 10px;
+      text-transform: capitalize;
+    }
+    .sv-chip,
+    .sv-fila,
+    .sv-fila a,
+    .sv-fila small,
+    .sv-grupo small {
+      color: #000 !important;
+      border-color: #999 !important;
+      background: transparent !important;
+    }
+    #sv-lista {
+      overflow: visible;
+    }
+    .sv-fila {
+      min-width: 0;
+      break-inside: avoid;
+      font-size: 0.8rem;
+    }
+    .sv-grupo {
+      break-inside: avoid-page;
+    }
+  }
+</style>
+
+<script>
+  import { API_URL } from "../lib/api";
+  import { formatearMonto, formatearHora } from "../lib/labels";
+  import { TARIFAS } from "../lib/traslado";
+
+  type Asig = {
+    id: number;
+    chofer_id: number | null;
+    chofer: string | null;
+    chofer_telefono: string | null;
+    unidad: string | null;
+    placas: string | null;
+    estado_servicio: string;
+  };
+  type Servicio = {
+    reserva_id: number;
+    codigo: string;
+    estado: string;
+    tramo: "ida" | "regreso";
+    hora: string;
+    cliente: string;
+    telefono: string | null;
+    origen: string;
+    destino: string;
+    vuelo: string | null;
+    pasajeros: number;
+    vehiculo: string | null;
+    tarifa: "economy" | "premium" | null;
+    extras: string;
+    vehiculos: number;
+    notas: string | null;
+    tramo_indice: number | null;
+    tramos_total: number | null;
+    sin_asignar: number;
+    saldo: { monto: number; moneda: string } | null;
+    asignaciones: Asig[];
+  };
+  type Hoja = {
+    fecha: string;
+    servicios: Servicio[];
+    resumen: {
+      servicios: number;
+      vehiculos: number;
+      sin_asignar: number;
+      por_cobrar: { moneda: string; monto: number }[] | null;
+    };
+  };
+
+  const $ = <T extends HTMLElement>(s: string) => document.querySelector<T>(s)!;
+  const esc = (v: unknown) =>
+    String(v ?? "").replace(
+      /[&<>"']/g,
+      (c) =>
+        ({
+          "&": "&amp;",
+          "<": "&lt;",
+          ">": "&gt;",
+          '"': "&quot;",
+          "'": "&#39;",
+        })[c]!,
+    );
+
+  const ETQ_SERVICIO: Record<string, string> = {
+    pendiente: "Sin iniciar",
+    en_camino: "En camino",
+    en_sitio: "En el punto",
+    a_bordo: "Cliente a bordo",
+    completado: "Completado",
+    no_show: "No se presentó",
+  };
+  const SIN = "__sin";
+
+  const inpFecha = $<HTMLInputElement>("#sv-fecha");
+  const selChofer = $<HTMLSelectElement>("#sv-chofer");
+  const chkSin = $<HTMLInputElement>("#sv-solo-sin");
+  const hoyLocal = () =>
+    new Date(Date.now() - 5 * 3600_000).toISOString().slice(0, 10); // Cancún
+  const sumarDias = (ymd: string, n: number) => {
+    const d = new Date(`${ymd}T12:00:00Z`);
+    d.setUTCDate(d.getUTCDate() + n);
+    return d.toISOString().slice(0, 10);
+  };
+
+  let datos: Hoja | null = null;
+  type Item = {
+    id: number;
+    nombre: string;
+    placas?: string | null;
+    vehiculo_id?: string | null;
+  };
+  let choferes: Item[] = [];
+  let unidades: Item[] = [];
+  let cargadoCat = false;
+  let puedeEditar = false;
+  let svActual: Servicio | null = null;
+  let forzar = false;
+  let hechos = new Set<number>();
+  let vista: "hora" | "chofer" = "hora";
+  try {
+    if (localStorage.getItem("crm-servicios-vista") === "chofer")
+      vista = "chofer";
+  } catch {
+    /* sin almacenamiento */
+  }
+
+  const fechaInicial = new URLSearchParams(location.search).get("fecha");
+  inpFecha.value =
+    fechaInicial && /^\d{4}-\d{2}-\d{2}$/.test(fechaInicial)
+      ? fechaInicial
+      : hoyLocal();
+
+  function pintarVista() {
+    document.querySelectorAll<HTMLElement>("[data-vista]").forEach((b) => {
+      b.classList.toggle("sv-btn--on", b.dataset.vista === vista);
+    });
+  }
+
+  async function cargar() {
+    const msg = $<HTMLParagraphElement>("#sv-msg");
+    msg.hidden = false;
+    msg.textContent = "Cargando…";
+    $("#sv-contenido").hidden = true;
+    const fecha = inpFecha.value || hoyLocal();
+    history.replaceState(null, "", `?fecha=${fecha}`);
+
+    const res = await fetch(
+      `${API_URL}/operacion/hoja?fecha=${encodeURIComponent(fecha)}`,
+      {
+        credentials: "include",
+      },
+    ).catch(() => null);
+    if (res && res.status === 401) {
+      window.location.href = "/login";
+      return;
+    }
+    if (res && res.status === 403) {
+      msg.textContent = "No tienes permiso para ver los servicios.";
+      return;
+    }
+    if (!res || !res.ok) {
+      msg.textContent = "No se pudo cargar la hoja de servicios.";
+      return;
+    }
+    datos = await res.json();
+    msg.hidden = true;
+    $("#sv-contenido").hidden = false;
+
+    $("#sv-titulo-impresion").textContent =
+      "Servicios · " +
+      new Date(`${fecha}T12:00:00`).toLocaleDateString("es-MX", {
+        weekday: "long",
+        day: "numeric",
+        month: "long",
+        year: "numeric",
+      });
+
+    // Opciones de chofer según lo que hay ese día
+    const previo = selChofer.value;
+    const choferes = new Map<number, string>();
+    for (const s of datos!.servicios)
+      for (const a of s.asignaciones)
+        if (a.chofer_id !== null && a.chofer)
+          choferes.set(a.chofer_id, a.chofer);
+    selChofer.innerHTML =
+      `<option value="">Todos los choferes</option><option value="${SIN}">Sin asignar</option>` +
+      [...choferes]
+        .sort((x, y) => x[1].localeCompare(y[1], "es"))
+        .map(([id, n]) => `<option value="${id}">${esc(n)}</option>`)
+        .join("");
+    selChofer.value = [...selChofer.options].some((o) => o.value === previo)
+      ? previo
+      : "";
+
+    pintarResumen();
+    pintar();
+  }
+
+  function pintarResumen() {
+    const r = datos!.resumen;
+    const cobrar = (r.por_cobrar ?? [])
+      .map((c) => formatearMonto(c.monto, c.moneda))
+      .join(" + ");
+    $("#sv-resumen").innerHTML =
+      `<span class="sv-chip"><strong>${r.servicios}</strong> servicios</span>` +
+      `<span class="sv-chip"><strong>${r.vehiculos}</strong> vehículos</span>` +
+      `<span class="sv-chip ${r.sin_asignar ? "sv-chip--alerta" : ""}"><strong>${r.sin_asignar}</strong> sin asignar</span>` +
+      (cobrar
+        ? `<span class="sv-chip">Por cobrar: <strong>${esc(cobrar)}</strong></span>`
+        : "");
+  }
+
+  function visibles(): Servicio[] {
+    const ch = selChofer.value;
+    return datos!.servicios.filter((s) => {
+      if (chkSin.checked && s.sin_asignar === 0) return false;
+      if (ch === SIN) return s.sin_asignar > 0;
+      if (ch) return s.asignaciones.some((a) => String(a.chofer_id) === ch);
+      return true;
+    });
+  }
+
+  const telefono = (t: string | null) =>
+    t ? `<a href="tel:${esc(t)}">${esc(t)}</a>` : "";
+
+  function celdaHora(s: Servicio) {
+    const extra = [
+      s.tramo === "regreso" ? "Regreso" : "",
+      s.tramos_total && s.tramos_total > 1
+        ? `Tramo ${s.tramo_indice}/${s.tramos_total}`
+        : "",
+    ]
+      .filter(Boolean)
+      .join(" · ");
+    return `<span class="sv-hora">${esc(formatearHora(s.hora))}${extra ? `<small>${esc(extra)}</small>` : ""}</span>`;
+  }
+  function celdaCliente(s: Servicio) {
+    const marca =
+      s.estado === "nueva"
+        ? `<br /><span class="sv-etq">Por confirmar</span>`
+        : s.estado === "completada"
+          ? `<br /><span class="sv-etq">Completada</span>`
+          : "";
+    return `<span><a href="/reservas/${s.reserva_id}"><strong>${esc(s.codigo)}</strong></a> · ${esc(s.cliente)}<small>${telefono(s.telefono)}</small>${marca}</span>`;
+  }
+  function celdaRuta(s: Servicio) {
+    return `<span>${esc(s.origen)} → ${esc(s.destino)}${s.vuelo ? `<small>✈ ${esc(s.vuelo)}</small>` : ""}${s.extras ? `<small><strong>${esc(s.extras)}</strong></small>` : ""}${s.notas ? `<small>${esc(s.notas)}</small>` : ""}</span>`;
+  }
+  function celdaPax(s: Servicio) {
+    return `<span>${s.pasajeros} pax<small>${s.vehiculos > 1 ? `${s.vehiculos} × ` : ""}${esc(s.vehiculo ?? "")}${s.tarifa ? ` · ${TARIFAS[s.tarifa]}` : ""}</small></span>`;
+  }
+  const etiquetaAsig = (a: Asig) =>
+    `<div class="sv-asig">${esc(a.chofer ?? "Sin chofer")}${a.unidad ? ` · ${esc(a.unidad)}${a.placas ? ` (${esc(a.placas)})` : ""}` : " · sin unidad"}<small>${esc(ETQ_SERVICIO[a.estado_servicio] ?? a.estado_servicio)}${a.chofer_telefono ? ` · ${esc(a.chofer_telefono)}` : ""}</small></div>`;
+  const cobrar = (s: Servicio) =>
+    s.saldo
+      ? `<span class="sv-cobrar">Cobrar ${esc(formatearMonto(s.saldo.monto, s.saldo.moneda))}</span>`
+      : "";
+  const botonAsignar = (s: Servicio) =>
+    puedeEditar && ["nueva", "confirmada"].includes(s.estado)
+      ? `<br /><button type="button" class="sv-btn sv-btn--mini" data-asignar="${s.reserva_id}|${s.tramo}">${s.asignaciones.length ? "Cambiar" : "Asignar"}</button>`
+      : "";
+  function filaChofer(s: Servicio, a: Asig | null) {
+    const quien = a
+      ? `<div class="sv-asig">${a.unidad ? `${esc(a.unidad)}${a.placas ? ` (${esc(a.placas)})` : ""}` : "Sin unidad"}<small>${esc(ETQ_SERVICIO[a.estado_servicio] ?? a.estado_servicio)}</small></div>`
+      : `<div class="sv-falta">Faltan ${s.sin_asignar} por asignar</div>`;
+    return `<div class="sv-fila sv-fila--cola ${s.estado === "completada" ? "sv-fila--hecha" : ""}">${celdaHora(s)}${celdaCliente(s)}${celdaRuta(s)}${celdaPax(s)}<span>${quien}${cobrar(s)}${botonAsignar(s)}</span></div>`;
+  }
+  function filaHora(s: Servicio) {
+    const asig = s.asignaciones.map(etiquetaAsig).join("");
+    const falta = s.sin_asignar
+      ? `<div class="sv-falta">${s.sin_asignar === s.vehiculos ? "Sin asignar" : `Faltan ${s.sin_asignar} por asignar`}</div>`
+      : "";
+    return `<div class="sv-fila ${s.estado === "completada" ? "sv-fila--hecha" : ""}">${celdaHora(s)}${celdaCliente(s)}${celdaRuta(s)}${celdaPax(s)}<span>${asig}${falta}${cobrar(s)}${botonAsignar(s)}</span></div>`;
+  }
+
+  function pintar() {
+    if (!datos) return;
+    pintarVista();
+    const lista = visibles();
+    const caja = $("#sv-lista");
+    if (!lista.length) {
+      caja.innerHTML = `<p class="sv-muted">No hay servicios para este día con esos filtros.</p>`;
+      return;
+    }
+    if (vista === "hora") {
+      caja.innerHTML = lista.map(filaHora).join("");
+      return;
+    }
+
+    // Por chofer: cada vehículo asignado va con su chofer; lo que falta, en «Sin asignar».
+    const ch = selChofer.value;
+    const grupos = new Map<
+      string,
+      { nombre: string; tel: string | null; items: string[] }
+    >();
+    const grupo = (k: string, nombre: string, tel: string | null) => {
+      let g = grupos.get(k);
+      if (!g) grupos.set(k, (g = { nombre, tel, items: [] }));
+      return g;
+    };
+    for (const s of lista) {
+      for (const a of s.asignaciones) {
+        if (a.chofer_id === null) continue;
+        const k = String(a.chofer_id);
+        if (ch && ch !== k) continue;
+        grupo(k, a.chofer ?? "Chofer", a.chofer_telefono).items.push(
+          filaChofer(s, a),
+        );
+      }
+      if (s.sin_asignar > 0 && (!ch || ch === SIN))
+        grupo(SIN, "Sin asignar", null).items.push(filaChofer(s, null));
+    }
+    const ordenados = [...grupos].sort((x, y) =>
+      x[0] === SIN
+        ? -1
+        : y[0] === SIN
+          ? 1
+          : x[1].nombre.localeCompare(y[1].nombre, "es"),
+    );
+    caja.innerHTML = ordenados
+      .map(
+        ([k, g]) =>
+          `<section class="sv-grupo"><h2 class="${k === SIN ? "sv-sin" : ""}">${esc(g.nombre)}</h2><small>${g.items.length} servicio${g.items.length === 1 ? "" : "s"}${g.tel ? ` · ${esc(g.tel)}` : ""}</small>${g.items.join("")}</section>`,
+      )
+      .join("");
+  }
+  async function cargarCatalogos() {
+    if (cargadoCat) return;
+    const traer = (r: string) =>
+      fetch(`${API_URL}${r}`, { credentials: "include" })
+        .then((x) => (x.ok ? x.json() : { items: [] }))
+        .catch(() => ({ items: [] }));
+    const [c, u] = await Promise.all([
+      traer("/operacion/choferes"),
+      traer("/operacion/unidades"),
+    ]);
+    choferes = c.items;
+    unidades = u.items;
+    cargadoCat = true;
+  }
+  const claveSv = (s: Servicio) => `${s.reserva_id}|${s.tramo}`;
+
+  async function abrirAsignar(s: Servicio) {
+    await cargarCatalogos();
+    forzar = false;
+    hechos = new Set();
+    $("#sv-dlg-tit").textContent = `${s.codigo} · ${s.cliente}`;
+    $("#sv-dlg-sub").textContent =
+      `${s.tramo === "regreso" ? "Regreso" : "Ida"} · ${formatearHora(s.hora)} · ${s.origen} → ${s.destino}`;
+    $("#sv-dlg-guardar").textContent = "Guardar";
+    mensajeDlg("");
+
+    const det = await fetch(
+      `${API_URL}/reservas/${s.reserva_id}/asignaciones`,
+      {
+        credentials: "include",
+      },
+    )
+      .then((r) => (r.ok ? r.json() : null))
+      .catch(() => null);
+    if (!det) {
+      svActual = null; // sin datos reales no se guarda nada (evita duplicar asignaciones)
+      $("#sv-dlg-slots").innerHTML = "";
+      mensajeDlg(
+        "No se pudo leer la asignación actual. Cierra e inténtalo de nuevo.",
+      );
+      ($("#sv-dlg") as HTMLDialogElement).showModal();
+      return;
+    }
+    svActual = s;
+    const reales: any[] = (det.asignaciones ?? []).filter(
+      (x: any) => x.tramo === s.tramo,
+    );
+
+    const slots: string[] = [];
+    for (let k = 0; k < s.vehiculos; k++) {
+      const a = reales[k] ?? null;
+      const titulo = s.vehiculos > 1 ? `Vehículo ${k + 1}` : "Vehículo";
+      if (a && a.estado_servicio !== "pendiente") {
+        slots.push(
+          `<div class="sv-slot"><strong>${titulo}</strong><span>${esc(a.chofer ?? "")} · ${esc(a.unidad ?? "sin unidad")} <small>(${esc(ETQ_SERVICIO[a.estado_servicio] ?? a.estado_servicio)}: ya no se puede cambiar)</small></span></div>`,
+        );
+        continue;
+      }
+      const ordenU = [...unidades].sort(
+        (x, y) =>
+          Number(y.vehiculo_id === s.vehiculo) -
+            Number(x.vehiculo_id === s.vehiculo) ||
+          x.nombre.localeCompare(y.nombre, "es"),
+      );
+      slots.push(`<div class="sv-slot" data-k="${k}" data-aid="${a?.id ?? ""}">
+        <strong>${titulo}</strong>
+        <div class="sv-slot-fila">
+          <select class="sv-s-ch"><option value="">— Chofer —</option>${choferes
+            .map(
+              (c) =>
+                `<option value="${c.id}" ${a && a.chofer_id === c.id ? "selected" : ""}>${esc(c.nombre)}</option>`,
+            )
+            .join("")}</select>
+          <select class="sv-s-un"><option value="">— Unidad —</option>${ordenU
+            .map(
+              (x) =>
+                `<option value="${x.id}" ${a && a.unidad_id === x.id ? "selected" : ""}>${esc(x.nombre)}${x.placas ? ` (${esc(x.placas)})` : ""}${x.vehiculo_id && x.vehiculo_id !== s.vehiculo ? " · otra categoría" : ""}</option>`,
+            )
+            .join("")}</select>
+          ${a ? `<button type="button" class="sv-btn sv-btn--mini" data-quitar="${a.id}">Quitar</button>` : "<span></span>"}
+        </div>
+      </div>`);
+    }
+    $("#sv-dlg-slots").innerHTML = slots.join("");
+    ($("#sv-dlg") as HTMLDialogElement).showModal();
+  }
+
+  function mensajeDlg(texto: string) {
+    const m = $("#sv-dlg-msg");
+    m.textContent = texto;
+    m.hidden = !texto;
+  }
+  const apiJson = (ruta: string, metodo: string, cuerpo?: unknown) =>
+    fetch(`${API_URL}${ruta}`, {
+      method: metodo,
+      credentials: "include",
+      headers: { "Content-Type": "application/json" },
+      body: cuerpo ? JSON.stringify(cuerpo) : undefined,
+    })
+      .then(async (r) => ({
+        ok: r.ok,
+        status: r.status,
+        data: await r.json().catch(() => ({})),
+      }))
+      .catch(() => ({
+        ok: false,
+        status: 0,
+        data: { error: "Sin conexión" } as any,
+      }));
+
+  async function guardarAsignar() {
+    const s = svActual;
+    if (!s) return;
+    mensajeDlg("");
+    const avisos: string[] = [];
+    const errores: string[] = [];
+    const filas = [
+      ...document.querySelectorAll<HTMLElement>(
+        "#sv-dlg-slots .sv-slot[data-k]",
+      ),
+    ];
+    for (const f of filas) {
+      const k = Number(f.dataset.k);
+      if (hechos.has(k)) continue;
+      const ch = (f.querySelector(".sv-s-ch") as HTMLSelectElement).value;
+      const un = (f.querySelector(".sv-s-un") as HTMLSelectElement).value;
+      const aid = f.dataset.aid ? Number(f.dataset.aid) : 0;
+      if (!ch) {
+        if (un) errores.push(`Vehículo ${k + 1}: elige el chofer`);
+        continue;
+      }
+      const cuerpo = {
+        chofer_id: Number(ch),
+        unidad_id: un ? Number(un) : null,
+        forzar: forzar || undefined,
+      };
+      const res = aid
+        ? await apiJson(
+            `/reservas/${s.reserva_id}/asignaciones/${aid}`,
+            "PATCH",
+            cuerpo,
+          )
+        : await apiJson(`/reservas/${s.reserva_id}/asignaciones`, "POST", {
+            ...cuerpo,
+            tramo: s.tramo,
+          });
+      if (res.ok) hechos.add(k);
+      else if (res.status === 409)
+        avisos.push(`Vehículo ${k + 1}: ${(res.data.avisos ?? []).join(" ")}`);
+      else
+        errores.push(
+          `Vehículo ${k + 1}: ${res.data.error ?? "no se pudo guardar"}`,
+        );
+    }
+    if (avisos.length || errores.length) {
+      mensajeDlg([...errores, ...avisos].join("  "));
+      if (avisos.length) {
+        forzar = true;
+        $("#sv-dlg-guardar").textContent = "Guardar de todas formas";
+      }
+      return;
+    }
+    ($("#sv-dlg") as HTMLDialogElement).close();
+    cargar();
+  }
+
+  async function quitarAsignacion(aid: number) {
+    const s = svActual;
+    if (!s) return;
+    const res = await apiJson(
+      `/reservas/${s.reserva_id}/asignaciones/${aid}`,
+      "DELETE",
+    );
+    if (!res.ok) return mensajeDlg(res.data.error ?? "No se pudo quitar");
+    await cargar();
+    const nuevo = datos?.servicios.find((x) => claveSv(x) === claveSv(s));
+    if (nuevo) abrirAsignar(nuevo);
+    else ($("#sv-dlg") as HTMLDialogElement).close();
+  }
+  // ── Eventos ──
+  const irA = (ymd: string) => {
+    inpFecha.value = ymd;
+    cargar();
+  };
+  inpFecha.addEventListener("change", () => inpFecha.value && cargar());
+  $("#sv-prev").addEventListener("click", () =>
+    irA(sumarDias(inpFecha.value || hoyLocal(), -1)),
+  );
+  $("#sv-next").addEventListener("click", () =>
+    irA(sumarDias(inpFecha.value || hoyLocal(), 1)),
+  );
+  $("#sv-hoy").addEventListener("click", () => irA(hoyLocal()));
+  selChofer.addEventListener("change", pintar);
+  chkSin.addEventListener("change", pintar);
+  $("#sv-imprimir").addEventListener("click", () => window.print());
+  document.querySelectorAll<HTMLElement>("[data-vista]").forEach((b) =>
+    b.addEventListener("click", () => {
+      vista = b.dataset.vista === "chofer" ? "chofer" : "hora";
+      try {
+        localStorage.setItem("crm-servicios-vista", vista);
+      } catch {
+        /* sin almacenamiento */
+      }
+      pintar();
+    }),
+  );
+  $("#sv-lista").addEventListener("click", (e) => {
+    const b = (e.target as HTMLElement).closest(
+      "[data-asignar]",
+    ) as HTMLElement | null;
+    if (!b || !datos) return;
+    const s = datos.servicios.find((x) => claveSv(x) === b.dataset.asignar);
+    if (s) abrirAsignar(s);
+  });
+  $("#sv-dlg-slots").addEventListener("click", (e) => {
+    const b = (e.target as HTMLElement).closest(
+      "[data-quitar]",
+    ) as HTMLElement | null;
+    if (b) quitarAsignacion(Number(b.dataset.quitar));
+  });
+  $("#sv-dlg-guardar").addEventListener("click", guardarAsignar);
+  $("#sv-dlg-cerrar").addEventListener("click", () =>
+    ($("#sv-dlg") as HTMLDialogElement).close(),
+  );
+  pintarVista();
+  document.addEventListener("auth-ready", (e) => {
+    const p = (e as CustomEvent).detail?.usuario?.permisos;
+    puedeEditar =
+      Array.isArray(p) && (p.includes("reservas.editar") || p.includes("*"));
+    cargar();
+  });
+</script>

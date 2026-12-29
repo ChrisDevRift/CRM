@@ -1,271 +1,320 @@
 ---
 // panel/src/components/ReservaForm.astro
+// Pantalla "Editar reserva": un traslado (una fila de reserva), con las mismas piezas que Nueva reserva.
 interface Props {
-  modo: 'crear' | 'editar';
+  modo?: string;
   id?: string;
 }
-const { modo, id } = Astro.props;
-const editar = modo === 'editar';
+const { id } = Astro.props;
 
-type TipoInput = 'text' | 'email' | 'tel' | 'date' | 'time' | 'number';
-type Campo = {
-  name: string;
-  label: string;
-  tipo?: TipoInput | 'select'; 
-  opciones?: [string, string][];
-  requerido?: boolean;
-  ancho?: boolean;
-  soloRedondo?: boolean;
-  valor?: string;
-  min?: string;
-  max?: string;
-  step?: string;
-};
-
-const cliente: (Omit<Campo, 'tipo'> & { tipo?: TipoInput })[] = [
-  { name: 'nombre', label: 'Nombre', requerido: true },
-  { name: 'email', label: 'Correo', tipo: 'email' },
-  { name: 'telefono', label: 'Teléfono', tipo: 'tel' },
+const lugares = [
+  { rol: "o", et: "Origen *", ph: "Aeropuerto, hotel o dirección" },
+  { rol: "d", et: "Destino *", ph: "Hotel, atracción o dirección" },
 ];
-
-const servicio: Campo[] = [
-  { name: 'tipo_viaje', label: 'Tipo de viaje', tipo: 'select', requerido: true,
-    opciones: [['one_way', 'Sencillo'], ['round_trip', 'Redondo'], ['custom', 'Personalizado']] },
-  { name: 'vehiculo_id', label: 'Vehículo', tipo: 'select', requerido: true, opciones: [] },
-  { name: 'zona_origen_id', label: 'Zona de origen (para el precio)', tipo: 'select', opciones: [] },
-  { name: 'zona_destino_id', label: 'Zona de destino (para el precio)', tipo: 'select', opciones: [] },
-  { name: 'origen', label: 'Origen', requerido: true, ancho: true },
-  { name: 'destino', label: 'Destino', requerido: true, ancho: true },
-  { name: 'fecha_servicio', label: 'Fecha', tipo: 'date', requerido: true },
-  { name: 'hora_servicio', label: 'Hora', tipo: 'time', requerido: true },
-  { name: 'fecha_regreso', label: 'Fecha de regreso', tipo: 'date', soloRedondo: true },
-  { name: 'hora_regreso', label: 'Hora de regreso', tipo: 'time', soloRedondo: true },
-  { name: 'vuelo', label: 'Vuelo de ida' },
-  { name: 'vuelo_regreso', label: 'Vuelo de regreso', soloRedondo: true },
-  { name: 'pasajeros', label: 'Pasajeros', tipo: 'number', requerido: true, valor: '1', min: '1', max: '100' },
-  { name: 'duracion_min', label: 'Duración estimada (min)', tipo: 'number', min: '1', max: '1440' },
-];
-
-const pago: Campo[] = [
-  { name: 'moneda', label: 'Moneda', tipo: 'select',
-    opciones: [['USD', 'USD'], ['MXN', 'MXN'], ['CAD', 'CAD']] },
-  { name: 'metodo_pago', label: 'Método de pago', tipo: 'select',
-    opciones: [['', '—'], ['stripe', 'Stripe'], ['paypal', 'PayPal'], ['efectivo', 'Efectivo'], ['transferencia', 'Transferencia']] },
-  { name: 'estado_pago', label: 'Estado del pago', tipo: 'select',
-    opciones: [['', 'Automático'], ['no_aplica', 'No aplica'], ['pendiente', 'Pendiente'], ['pagado', 'Pagado'], ['fallido', 'Fallido'], ['reembolsado', 'Reembolsado']] },
-  { name: 'cupon_codigo', label: 'Cupón' },
-];
-
-const estados: [string, string][] = [
-  ['cotizacion_pendiente', 'Cotización pendiente'],
-  ['cotizacion_respondida', 'Cotización respondida'],
-  ['confirmada', 'Confirmada'],
-  ['completada', 'Completada'],
-  ['cancelada', 'Cancelada'],
-];
-
-const volver = editar ? `/reservas/${id}` : '/reservas';
 ---
-{/* Un campo = una etiqueta con su control. Los <select> dinámicos se llenan desde el script. */}
-{/* prettier-ignore */}
-<div id="rf-root" data-modo={modo} data-id={id ?? ''}>
-  <h1>{editar ? 'Editar reserva' : 'Nueva reserva'}</h1>
-  <p id="rf-msg" class="muted">Cargando…</p>
 
-  <form id="rf-form" class="rf" hidden>
-    {!editar && (
-      <fieldset>
-        <legend>Cliente</legend>
-        <div class="rejilla">
-          {cliente.map((f) => (
-            <label class="campo">
-              <span>{f.label}</span>
-              <input name={f.name} type={f.tipo ?? 'text'} required={f.requerido} />
-            </label>
-          ))}
+<div class="ed" id="ed-root" data-id={id ?? ""}>
+  <h1>Editar reserva</h1>
+  <p id="ed-msg" class="muted">Cargando…</p>
+
+  <div id="ed-grid" class="ed-grid" hidden>
+    <div class="ed-col">
+      <!-- CABECERA -->
+      <section class="tarjeta">
+        <div class="ed-cab">
+          <div>
+            <div class="ed-codigo" id="ed-codigo"></div>
+            <div class="muted" id="ed-cliente"></div>
+          </div>
+          <div class="ed-badges">
+            <span class="badge" id="ed-estado"></span>
+            <span class="badge claro" id="ed-tipo"></span>
+          </div>
         </div>
-      </fieldset>
-    )}
+        <div id="ed-hermanos" class="ed-hermanos" hidden>
+          <span class="muted">Otros traslados del grupo:</span>
+          <span id="ed-hermanos-lista"></span>
+        </div>
+        <p id="ed-cancelada" class="aviso" hidden>
+          Esta reserva está cancelada. Puedes corregir datos, pero no se reactiva
+          desde aquí.
+        </p>
+      </section>
 
-    <fieldset>
-      <legend>Servicio</legend>
-      <div class="rejilla">
-        {servicio.map((f) => (
-          <label class:list={['campo', { 'campo--ancho': f.ancho }]} data-solo-redondo={f.soloRedondo ? '' : undefined}>
-            <span>{f.label}</span>
-            {f.tipo === 'select' ? (
-              <select name={f.name} required={f.requerido}>
-                {(f.opciones ?? []).map(([v, t]) => <option value={v}>{t}</option>)}
-              </select>
-            ) : (
-              <input name={f.name} type={f.tipo ?? 'text'} required={f.requerido}
-                     value={f.valor} min={f.min} max={f.max} />
-            )}
-          </label>
-        ))}
-      </div>
-    </fieldset>
+      <!-- 1 · TRASLADO -->
+      <section class="tarjeta">
+        <h2><span class="num">1</span> Traslado</h2>
+        <div class="rejilla">
+          {
+            lugares.map((l) => (
+              <div class="lugar" data-lugar={l.rol}>
+                <div class="campo">
+                  <label class="lg-et" for={`ed-lg-${l.rol}`}>
+                    {l.et}
+                  </label>
+                  <div class="lg-caja">
+                    <input
+                      id={`ed-lg-${l.rol}`}
+                      class="lg-input"
+                      type="text"
+                      autocomplete="off"
+                      placeholder={l.ph}
+                    />
+                    <div class="lg-pop" hidden>
+                      <ul class="lg-ul" />
+                      <div class="lg-pie" />
+                    </div>
+                  </div>
+                </div>
+                <div class="lg-zona">
+                  <span class="chip" />
+                  <button type="button" class="enlace lg-cambiar">
+                    cambiar zona
+                  </button>
+                  <select class="lg-sel" hidden></select>
+                </div>
+              </div>
+            ))
+          }
+        </div>
 
-    <fieldset>
-      <legend>Pago</legend>
-      <div class="rejilla">
-        <label class="campo">
-          <span>Monto</span>
-          <input name="monto" type="number" min="0" step="0.01" />
-        </label>
-        {pago.map((f) => (
+        <div class="rejilla sep">
           <label class="campo">
-            <span>{f.label}</span>
-            {f.tipo === 'select' ? (
-              <select name={f.name}>
-                {(f.opciones ?? []).map(([v, t]) => <option value={v}>{t}</option>)}
-              </select>
-            ) : (
-              <input name={f.name} type="text" />
-            )}
+            <span>Fecha *</span>
+            <input id="e-fecha" type="date" />
           </label>
-        ))}
-      </div>
-
-      <div class="sugerir">
-        <label class="campo campo--corto">
-          <span>Paradas extra ida</span>
-          <input name="paradas_ida" type="number" min="0" max="5" value="0" />
-        </label>
-        <label class="campo campo--corto" data-solo-redondo>
-          <span>Paradas extra regreso</span>
-          <input name="paradas_regreso" type="number" min="0" max="5" value="0" />
-        </label>
-        <button type="button" id="rf-sugerir" class="boton-sec">Sugerir precio</button>
-        <span id="rf-sugerir-msg" class="muted"></span>
-      </div>
-    </fieldset>
-
-    <fieldset>
-      <legend>{editar ? 'Estado y notas' : 'Notas'}</legend>
-      <div class="rejilla">
-        {editar ? (
           <label class="campo">
-            <span>Estado</span>
-            <select name="estado">
-              {estados.map(([v, t]) => <option value={v}>{t}</option>)}
+            <span>Hora *</span>
+            <input id="e-hora" type="time" />
+          </label>
+          <label class="campo" id="w-vuelo" hidden>
+            <span>Vuelo</span>
+            <input id="e-vuelo" type="text" placeholder="Ej. AM 123" />
+          </label>
+        </div>
+
+        <div id="w-regreso" class="ed-regreso sep" hidden>
+          <h3>Regreso</h3>
+          <div class="rejilla">
+            <label class="campo">
+              <span>Fecha de regreso *</span>
+              <input id="e-fecha-r" type="date" />
+            </label>
+            <label class="campo">
+              <span>Hora de regreso *</span>
+              <input id="e-hora-r" type="time" />
+            </label>
+            <label class="campo" id="w-vuelo-r" hidden>
+              <span>Vuelo de regreso</span>
+              <input id="e-vuelo-r" type="text" />
+            </label>
+          </div>
+        </div>
+      </section>
+
+      <!-- 2 · PASAJEROS Y VEHÍCULO -->
+      <section class="tarjeta">
+        <h2><span class="num">2</span> Pasajeros y vehículo</h2>
+        <div class="rejilla">
+          <label class="campo">
+            <span>Pasajeros *</span>
+            <input id="e-pax" type="number" min="1" max="999" />
+          </label>
+          <div class="campo">
+            <span>Vehículo *</span>
+            <div id="e-veh" class="veh"></div>
+            <small class="muted" id="e-veh-nota"></small>
+          </div>
+        </div>
+        <p class="muted sep" id="e-cant"></p>
+        <div class="rejilla sep">
+          <label class="campo">
+            <span>Paradas extra (ida)</span>
+            <input id="e-par" type="number" min="0" max="5" />
+          </label>
+          <label class="campo" id="w-par-r" hidden>
+            <span>Paradas extra (regreso)</span>
+            <input id="e-par-r" type="number" min="0" max="5" />
+          </label>
+        </div>
+        <div id="e-extras" class="sep"></div>
+        <p id="e-aviso" class="aviso" hidden></p>
+      </section>
+
+      <!-- 3 · PRECIO -->
+      <section class="tarjeta">
+        <h2><span class="num">3</span> Precio</h2>
+        <p id="e-aviso-pago" class="aviso" hidden></p>
+        <div class="rejilla sep">
+          <label class="campo">
+            <span>Monto *</span>
+            <input id="e-monto" type="number" min="0" step="0.01" />
+          </label>
+          <label class="campo">
+            <span>Moneda</span>
+            <select id="e-moneda">
+              <option>USD</option>
+              <option>MXN</option>
+              <option>CAD</option>
             </select>
           </label>
-        ) : (
-          <label class="check">
-            <input name="es_venta" type="checkbox" />
-            <span>Es una venta (queda confirmada)</span>
+          <label class="campo">
+            <span>Cupón</span>
+            <input id="e-cupon" type="text" placeholder="Opcional" />
           </label>
-        )}
-        <label class="campo campo--ancho">
-          <span>Notas</span>
-          <textarea name="notas" rows="3"></textarea>
+          <div class="campo">
+            <span>&nbsp;</span>
+            <div class="fila">
+              <button type="button" class="boton-sec" id="e-sugerir">
+                Recalcular precio
+              </button>
+            </div>
+          </div>
+        </div>
+        <p class="muted sep" id="e-sugerir-msg" role="status">
+          El precio se recalcula solo al cambiar la ruta, las fechas, el
+          vehículo o los extras. Si lo escribes a mano, se respeta.
+        </p>
+        <button type="button" class="boton-sec" id="e-deshacer" hidden></button>
+      </section>
+
+      <!-- 4 · NOTAS -->
+      <section class="tarjeta">
+        <h2><span class="num">4</span> Notas y duración</h2>
+        <label class="campo">
+          <span>Notas para el equipo</span>
+          <textarea id="e-notas" rows="4"></textarea>
         </label>
-      </div>
-    </fieldset>
-
-    {editar && <p class="muted">Los datos del cliente se editan desde Clientes (próximamente).</p>}
-
-    <p id="rf-error" class="rf__error" role="alert" hidden></p>
-
-    <div class="acciones">
-      <button type="submit" id="rf-guardar">{editar ? 'Guardar cambios' : 'Crear reserva'}</button>
-      <a class="boton-sec" href={volver}>Cancelar</a>
+        <div class="rejilla sep">
+          <label class="campo">
+            <span>Duración estimada (min)</span>
+            <input id="e-dur" type="number" min="1" max="1440" />
+          </label>
+        </div>
+      </section>
     </div>
-  </form>
+
+    <aside class="ed-resumen">
+      <div class="tarjeta">
+        <h2>Cambios</h2>
+        <p class="muted" id="ed-sin-cambios">Aún no hay cambios.</p>
+        <dl id="ed-lista" class="ed-lista"></dl>
+        <p id="ed-error" class="error" role="alert" hidden></p>
+        <button type="button" id="ed-guardar" class="primario" disabled>
+          Guardar cambios
+        </button>
+        <a class="boton-sec ancho" id="ed-volver" href="/reservas">Cancelar</a>
+      </div>
+      <div class="tarjeta">
+        <h2>Pago <span class="muted">(solo lectura)</span></h2>
+        <dl class="ed-lista">
+          <div><dt>Estado</dt><dd id="ed-pago-estado">—</dd></div>
+          <div><dt>Método</dt><dd id="ed-pago-metodo">—</dd></div>
+        </dl>
+        <p class="muted">
+          Los cobros y reembolsos se registran desde la reserva.
+          <a id="ed-ver-pagos" href="/reservas">Ver pagos</a>
+        </p>
+      </div>
+    </aside>
+  </div>
 </div>
 
-<style>
-  [hidden] {
+<style is:global>
+  .ed [hidden] {
     display: none !important;
   }
-
-  h1 {
+  .ed h1 {
     font-family: var(--font-display);
     font-weight: 500;
     font-size: 1.5rem;
-    margin: 0 0 24px;
+    margin: 0 0 20px;
   }
-
-  .muted {
-    color: var(--text-muted);
-    font-size: 0.9rem;
-  }
-
-  .rf {
-    max-width: 760px;
-  }
-
-  fieldset {
-    border: none;
-    border-top: 1px solid var(--border);
-    margin: 0 0 24px;
-    padding: 16px 0 0;
-  }
-
-  legend {
-    font-size: 0.95rem;
+  .ed h2 {
+    font-size: 1rem;
     font-weight: 600;
-    padding: 0 12px 0 0;
+    margin: 0 0 14px;
+    display: flex;
+    align-items: center;
+    gap: 10px;
   }
-
-  .rejilla {
+  .ed h3 {
+    font-size: 0.9rem;
+    margin: 0 0 10px;
+  }
+  .ed .num {
+    display: inline-grid;
+    place-items: center;
+    width: 22px;
+    height: 22px;
+    border-radius: 50%;
+    background: var(--accent);
+    color: var(--on-accent);
+    font-size: 0.75rem;
+  }
+  .ed .muted {
+    color: var(--text-muted);
+    font-size: 0.85rem;
+  }
+  .ed .sep {
+    margin-top: 14px;
+  }
+  .ed-grid {
     display: grid;
-    grid-template-columns: repeat(2, 1fr);
-    gap: 14px 20px;
+    grid-template-columns: minmax(0, 1fr) 320px;
+    gap: 24px;
+    align-items: start;
   }
-
-  .campo {
+  .ed-col {
+    display: grid;
+    gap: 16px;
+  }
+  .ed-resumen {
+    position: sticky;
+    top: 16px;
+    display: grid;
+    gap: 16px;
+    max-height: calc(100vh - 32px);
+    overflow-y: auto;
+  }
+  .ed .tarjeta {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-lg);
+    padding: 18px;
+  }
+  .ed .rejilla {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 14px 18px;
+  }
+  .ed .campo {
     display: flex;
     flex-direction: column;
     gap: 4px;
   }
-
-  .campo--ancho {
-    grid-column: 1 / -1;
-  }
-
-  .campo span {
+  .ed .campo > span {
     font-size: 0.85rem;
     color: var(--text-muted);
   }
-
-  .campo input,
-  .campo select,
-  .campo textarea {
-    background: var(--surface);
+  .ed input,
+  .ed select,
+  .ed textarea {
+    background: var(--bg);
     border: 1px solid var(--border);
     color: var(--text);
     border-radius: var(--radius);
     padding: 8px 10px;
     font-family: var(--font-body);
     font-size: 0.9rem;
+    width: 100%;
+    box-sizing: border-box;
   }
-
-  .campo textarea {
-    resize: vertical;
-  }
-
-  .check {
+  .ed .fila {
     display: flex;
-    align-items: center;
     gap: 8px;
-    font-size: 0.9rem;
   }
-
-  .sugerir {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: flex-end;
-    gap: 12px 16px;
-    margin-top: 16px;
-  }
-
-  .campo--corto {
-    width: 150px;
-  }
-
-  .boton-sec {
+  .ed .boton-sec {
     background: transparent;
     border: 1px solid var(--border);
     color: var(--text);
@@ -274,205 +323,980 @@ const volver = editar ? `/reservas/${id}` : '/reservas';
     font-size: 0.85rem;
     cursor: pointer;
     text-decoration: none;
+    text-align: center;
+    white-space: nowrap;
   }
-
-  .boton-sec:hover {
+  .ed .boton-sec:hover {
     border-color: var(--accent);
     color: var(--accent);
   }
-
-  .rf__error {
-    color: var(--error);
-    font-size: 0.9rem;
-  }
-
-  .acciones {
-    display: flex;
-    align-items: center;
-    gap: 12px;
+  .ed .ancho {
+    display: block;
     margin-top: 8px;
   }
-
-  .acciones button[type='submit'] {
+  .ed .enlace {
+    background: none;
+    border: none;
+    color: var(--accent);
+    cursor: pointer;
+    font-size: 0.8rem;
+    padding: 0;
+    text-decoration: underline;
+  }
+  .ed .primario {
+    width: 100%;
     background: var(--accent);
     color: var(--on-accent);
     border: none;
     border-radius: var(--radius);
-    padding: 10px 22px;
+    padding: 11px;
     font-weight: 600;
-    font-size: 0.9rem;
+    font-size: 0.95rem;
     cursor: pointer;
   }
-
-  .acciones button[type='submit']:hover {
+  .ed .primario:hover {
     background: var(--accent-hover);
   }
-
-  .acciones button[type='submit']:disabled {
-    opacity: 0.6;
+  .ed .primario:disabled {
+    opacity: 0.5;
     cursor: default;
   }
+  .ed .error {
+    color: var(--error);
+    font-size: 0.88rem;
+  }
+  .ed .aviso {
+    background: var(--surface-2);
+    border-left: 3px solid var(--accent);
+    padding: 8px 12px;
+    font-size: 0.85rem;
+    border-radius: var(--radius);
+    margin: 10px 0 0;
+  }
 
+  /* Cabecera */
+  .ed-cab {
+    display: flex;
+    justify-content: space-between;
+    align-items: flex-start;
+    gap: 12px;
+    flex-wrap: wrap;
+  }
+  .ed-codigo {
+    font-size: 1.2rem;
+    font-weight: 600;
+  }
+  .ed-badges {
+    display: flex;
+    gap: 8px;
+    flex-wrap: wrap;
+  }
+  .ed .badge {
+    font-size: 0.78rem;
+    padding: 3px 10px;
+    border-radius: 99px;
+    background: var(--accent);
+    color: var(--on-accent);
+    font-weight: 600;
+  }
+  .ed .badge.claro {
+    background: var(--surface-2);
+    color: var(--text);
+    border: 1px solid var(--border);
+    font-weight: 500;
+  }
+  .ed-hermanos {
+    margin-top: 12px;
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px 10px;
+    align-items: center;
+    font-size: 0.85rem;
+  }
+  .ed-hermanos a {
+    color: var(--accent);
+  }
+  .ed-regreso {
+    border-top: 1px dashed var(--border);
+    padding-top: 14px;
+  }
+
+  /* Lugar con zona (mismo diseño que Nueva reserva) */
+  .ed .lugar {
+    position: relative;
+  }
+  .ed .lg-et {
+    font-size: 0.85rem;
+    color: var(--text-muted);
+  }
+  .ed .lg-caja {
+    position: relative;
+  }
+  .ed .lg-pop {
+    position: absolute;
+    z-index: 30;
+    left: 0;
+    right: 0;
+    top: calc(100% + 6px);
+    min-width: 280px;
+    background: #fff;
+    color: #1c1e22;
+    border: 1px solid #e0e0e0;
+    border-radius: 12px;
+    overflow: hidden;
+    box-shadow:
+      0 12px 32px rgba(0, 0, 0, 0.2),
+      0 2px 8px rgba(0, 0, 0, 0.08);
+  }
+  .ed .lg-ul {
+    list-style: none;
+    margin: 0;
+    padding: 4px 0;
+    max-height: 300px;
+    overflow-y: auto;
+  }
+  .ed .lg-ul .cab {
+    padding: 10px 16px 4px;
+    font-size: 0.68rem;
+    font-weight: 700;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    color: #667085;
+  }
+  .ed .lg-ul .cab:not(:first-child) {
+    border-top: 1px solid #eee;
+    margin-top: 4px;
+    padding-top: 12px;
+  }
+  .ed .lg-ul .it {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    padding: 8px 16px;
+    cursor: pointer;
+  }
+  .ed .lg-ul .it:hover {
+    background: #f6f1e6;
+  }
+  .ed .lg-ul .ic {
+    flex: none;
+    display: grid;
+    place-items: center;
+    width: 34px;
+    height: 34px;
+    border-radius: 50%;
+    background: #f3ecd9;
+    color: #8c6b2a;
+  }
+  .ed .lg-ul .tx {
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+  }
+  .ed .lg-ul .tx b {
+    font-size: 0.92rem;
+    font-weight: 700;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .ed .lg-ul .tx small {
+    font-size: 0.78rem;
+    color: #667085;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .ed .lg-pie {
+    padding: 8px 16px;
+    border-top: 1px solid #eee;
+  }
+  .ed .lg-pie img {
+    display: block;
+    height: 18px;
+    margin-left: auto;
+  }
+  .ed .lg-pie.hint {
+    font-size: 0.8rem;
+    color: #667085;
+  }
+  .ed .lg-zona {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin-top: 6px;
+    min-height: 26px;
+    flex-wrap: wrap;
+  }
+  .ed .chip {
+    font-size: 0.78rem;
+    padding: 3px 10px;
+    border-radius: 99px;
+    background: var(--surface-2);
+    border: 1px solid var(--border);
+  }
+  .ed .chip.ok {
+    border-color: var(--accent);
+    color: var(--accent);
+  }
+  .ed .chip.mal {
+    border-color: var(--error);
+    color: var(--error);
+  }
+  .ed .lg-sel {
+    width: auto;
+    min-width: 180px;
+  }
+
+  /* Vehículos */
+  .ed .veh {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+  .ed .veh button {
+    background: var(--bg);
+    border: 1px solid var(--border);
+    color: var(--text);
+    border-radius: var(--radius);
+    padding: 7px 12px;
+    font-size: 0.85rem;
+    cursor: pointer;
+    text-align: left;
+    width: auto;
+  }
+  .ed .veh button small {
+    display: block;
+    color: var(--text-muted);
+    font-size: 0.75rem;
+  }
+  .ed .veh button.on {
+    border-color: var(--accent);
+    background: var(--surface-2);
+  }
+  .ed .veh button.no {
+    opacity: 0.5;
+  }
+
+  /* Resumen de cambios */
+  .ed .ed-lista {
+    margin: 0 0 12px;
+    display: grid;
+    gap: 10px;
+    font-size: 0.86rem;
+  }
+  .ed .ed-lista div {
+    display: grid;
+    gap: 2px;
+  }
+  .ed .ed-lista dt {
+    color: var(--text-muted);
+    font-size: 0.78rem;
+  }
+  .ed .ed-lista dd {
+    margin: 0;
+    word-break: break-word;
+  }
+  .ed .ed-lista .antes {
+    color: var(--text-muted);
+    text-decoration: line-through;
+    margin-right: 6px;
+  }
+  @media (max-width: 900px) {
+    .ed-grid {
+      grid-template-columns: 1fr;
+    }
+    .ed-resumen {
+      position: static;
+      max-height: none;
+      overflow: visible;
+    }
+  }
   @media (max-width: 640px) {
-    .rejilla {
+    .ed .rejilla {
       grid-template-columns: 1fr;
     }
   }
 </style>
 
 <script>
-  import { API_URL } from '../lib/api';
-  import { CAMPOS_RESERVA, cambios, datosNuevos, type Valores } from '../lib/reservaForm';
+  import { API_URL } from "../lib/api";
+  import {
+    $,
+    num,
+    catalogo,
+    cargarCatalogo,
+    iniciarLugar,
+    lugarVacio,
+    esAeropuerto,
+    zonaNombre,
+    cantidadVeh,
+    maxParadas,
+    pintarBotonesVeh,
+    iniciarExtras,
+    frasesNotas,
+    actualizarNotas,
+    TARIFAS,
+    type Extras,
+  } from "../lib/traslado";
+  import { confirmarGuardado } from "../lib/aviso";
+  import { CAMPO_LABELS } from "../lib/labels";
 
-  const root = document.querySelector<HTMLDivElement>('#rf-root')!;
-  const modo = root.dataset.modo as 'crear' | 'editar';
-  const id = root.dataset.id;
+  type V = Record<string, string | number | null>;
+  const root = $("#ed-root");
+  const id = root.dataset.id!;
+  const opts = { credentials: "include" as const };
+  const json = { "Content-Type": "application/json" };
 
-  const form = document.querySelector<HTMLFormElement>('#rf-form')!;
-  const msg = document.querySelector<HTMLParagraphElement>('#rf-msg')!;
-  const errorEl = document.querySelector<HTMLParagraphElement>('#rf-error')!;
-  const guardar = document.querySelector<HTMLButtonElement>('#rf-guardar')!;
-  const sugerir = document.querySelector<HTMLButtonElement>('#rf-sugerir')!;
-  const sugerirMsg = document.querySelector<HTMLSpanElement>('#rf-sugerir-msg')!;
-
-  type Control = HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement;
-  const campo = (n: string) => form.elements.namedItem(n) as Control | null;
-
-  let inicial: Valores = {};
-
-  const opts = { credentials: 'include' as const };
-  const json = { 'Content-Type': 'application/json' };
-
-  function leer(): Valores {
-    const v: Valores = {};
-    for (const c of CAMPOS_RESERVA) {
-      const el = campo(c);
-      if (el) v[c] = el.value;
+  async function api(ruta: string, init?: RequestInit) {
+    const res = await fetch(`${API_URL}${ruta}`, { ...opts, ...init }).catch(
+      () => null,
+    );
+    if (res && res.status === 401) {
+      window.location.href = "/login";
+      throw new Error("401");
     }
-    return v;
+    const data = res ? await res.json().catch(() => ({})) : {};
+    return { ok: !!res && res.ok, data };
   }
 
-  function escribir(datos: Record<string, unknown>) {
-    for (const c of CAMPOS_RESERVA) {
-      const el = campo(c);
-      if (el) el.value = datos[c] === null || datos[c] === undefined ? '' : String(datos[c]);
+  // ── Lectura y normalización de valores ─────────────────────────────────
+  const val = (s: string) => $<HTMLInputElement>(s).value;
+  const txt = (s: string) => val(s).trim() || null;
+  const vacio = (v: unknown) => v === undefined || v === null || v === "";
+  const sTxt = (v: unknown) => (vacio(v) ? null : String(v));
+  const sFecha = (v: unknown) => (vacio(v) ? null : String(v).slice(0, 10));
+  const sHora = (v: unknown) => (vacio(v) ? null : String(v).slice(0, 5));
+  const sNum = (v: unknown) => {
+    if (vacio(v)) return null;
+    const n = Number(v);
+    return Number.isFinite(n) ? n : null;
+  };
+  const fmt = (n: number, mon: string) =>
+    `${n.toLocaleString("es-MX", { maximumFractionDigits: 2 })} ${mon}`;
+
+  const ETQ: Record<string, string> = {
+    origen: "Origen",
+    destino: "Destino",
+    zona_origen_id: "Zona de origen",
+    zona_destino_id: "Zona de destino",
+    fecha_servicio: "Fecha",
+    hora_servicio: "Hora",
+    vuelo: "Vuelo",
+    fecha_regreso: "Fecha de regreso",
+    hora_regreso: "Hora de regreso",
+    vuelo_regreso: "Vuelo de regreso",
+    pasajeros: "Pasajeros",
+    vehiculo_id: "Vehículo",
+    vehiculos: "Cantidad de vehículos",
+    paradas_ida: "Paradas extra (ida)",
+    paradas_regreso: "Paradas extra (regreso)",
+    tarifa: CAMPO_LABELS.tarifa,
+    sillas_bebe: CAMPO_LABELS.sillas_bebe,
+    sillas_nino: CAMPO_LABELS.sillas_nino,
+    sillas_booster: CAMPO_LABELS.sillas_booster,
+    bebidas_agua: CAMPO_LABELS.bebidas_agua,
+    bebidas_refresco: CAMPO_LABELS.bebidas_refresco,
+    bebidas_cerveza: CAMPO_LABELS.bebidas_cerveza,
+    monto: "Monto",
+    moneda: "Moneda",
+    cupon_codigo: "Cupón",
+    notas: "Notas",
+    duracion_min: "Duración (min)",
+  };
+  const ESTADOS: Record<string, string> = {
+    cotizacion_pendiente: "Cotización pendiente",
+    cotizacion_respondida: "Cotización respondida",
+    nueva: "Nueva",
+    confirmada: "Confirmada",
+    completada: "Completada",
+    cancelada: "Cancelada",
+  };
+  const PAGOS: Record<string, string> = {
+    no_aplica: "No aplica",
+    pendiente: "Pendiente",
+    pagado: "Pagado",
+    parcial: "Parcial",
+    fallido: "Fallido",
+    reembolsado: "Reembolsado",
+  };
+  const METODOS: Record<string, string> = {
+    stripe: "Stripe",
+    paypal: "PayPal",
+    efectivo: "Efectivo",
+    transferencia: "Transferencia",
+    terminal: "Terminal",
+  };
+
+  // ── Estado ─────────────────────────────────────────────────────────────
+  let R: any = null; // la reserva tal como llegó
+  let INI: V = {}; // valores iniciales normalizados (se actualiza al guardar)
+  let esRedondo = false;
+  let esMulti = false;
+  const S = { o: lugarVacio(), d: lugarVacio(), veh: "" };
+
+  const extras = iniciarExtras($("#e-extras"), () => cambio());
+
+  function desdeReserva(r: any): V {
+    return {
+      origen: sTxt(r.origen),
+      destino: sTxt(r.destino),
+      zona_origen_id: sNum(r.zona_origen_id),
+      zona_destino_id: sNum(r.zona_destino_id),
+      fecha_servicio: sFecha(r.fecha_servicio),
+      hora_servicio: sHora(r.hora_servicio),
+      vuelo: sTxt(r.vuelo),
+      fecha_regreso: sFecha(r.fecha_regreso),
+      hora_regreso: sHora(r.hora_regreso),
+      vuelo_regreso: sTxt(r.vuelo_regreso),
+      pasajeros: sNum(r.pasajeros),
+      vehiculo_id: sTxt(r.vehiculo_id),
+      vehiculos: sNum(r.vehiculos) ?? 1,
+      paradas_ida: sNum(r.paradas_ida) ?? 0,
+      paradas_regreso: sNum(r.paradas_regreso) ?? 0,
+      tarifa: sTxt(r.tarifa),
+      sillas_bebe: sNum(r.sillas_bebe) ?? 0,
+      sillas_nino: sNum(r.sillas_nino) ?? 0,
+      sillas_booster: sNum(r.sillas_booster) ?? 0,
+      bebidas_agua: sNum(r.bebidas_agua) ?? 0,
+      bebidas_refresco: sNum(r.bebidas_refresco) ?? 0,
+      bebidas_cerveza: sNum(r.bebidas_cerveza) ?? 0,
+      monto: sNum(r.monto),
+      moneda: sTxt(r.moneda) ?? "USD",
+      cupon_codigo: sTxt(r.cupon_codigo),
+      notas: sTxt(r.notas),
+      duracion_min: sNum(r.duracion_min),
+    };
+  }
+
+  function leer(): V {
+    const p = Math.floor(num(val("#e-pax")));
+    const pax = Number.isFinite(p) ? p : null;
+    const tocoVeh = S.veh !== INI.vehiculo_id || pax !== INI.pasajeros;
+    const cant =
+      S.veh === "custom" || !tocoVeh || pax === null
+        ? INI.vehiculos
+        : cantidadVeh(S.veh, pax);
+    return {
+      origen: sTxt(S.o.texto),
+      destino: sTxt(S.d.texto),
+      zona_origen_id: S.o.zona_id,
+      zona_destino_id: S.d.zona_id,
+      fecha_servicio: sFecha(val("#e-fecha")),
+      hora_servicio: sHora(val("#e-hora")),
+      vuelo: txt("#e-vuelo"),
+      // Sin regreso (sencillo / multi-ruta) se conserva lo que había.
+      fecha_regreso: esRedondo ? sFecha(val("#e-fecha-r")) : INI.fecha_regreso,
+      hora_regreso: esRedondo ? sHora(val("#e-hora-r")) : INI.hora_regreso,
+      vuelo_regreso: esRedondo ? txt("#e-vuelo-r") : INI.vuelo_regreso,
+      pasajeros: pax,
+      vehiculo_id: S.veh || null,
+      vehiculos: cant,
+      paradas_ida: sNum(val("#e-par")) ?? 0,
+      paradas_regreso: esRedondo ? (sNum(val("#e-par-r")) ?? 0) : INI.paradas_regreso,
+      ...extras.leer(),
+      monto: sNum(val("#e-monto")),
+      moneda: val("#e-moneda"),
+      cupon_codigo: txt("#e-cupon"),
+      notas: txt("#e-notas"),
+      duracion_min: sNum(val("#e-dur")),
+    };
+  }
+
+  function difs(cur: V): V {
+    const d: V = {};
+    for (const k of Object.keys(cur)) if (cur[k] !== INI[k]) d[k] = cur[k];
+    return d;
+  }
+
+  function poner(cur: V) {
+    S.veh = String(cur.vehiculo_id ?? "");
+    $<HTMLInputElement>("#e-fecha").value = String(cur.fecha_servicio ?? "");
+    $<HTMLInputElement>("#e-hora").value = String(cur.hora_servicio ?? "");
+    $<HTMLInputElement>("#e-vuelo").value = String(cur.vuelo ?? "");
+    $<HTMLInputElement>("#e-fecha-r").value = String(cur.fecha_regreso ?? "");
+    $<HTMLInputElement>("#e-hora-r").value = String(cur.hora_regreso ?? "");
+    $<HTMLInputElement>("#e-vuelo-r").value = String(cur.vuelo_regreso ?? "");
+    $<HTMLInputElement>("#e-pax").value = String(cur.pasajeros ?? "");
+    $<HTMLInputElement>("#e-par").value = String(cur.paradas_ida ?? 0);
+    $<HTMLInputElement>("#e-par-r").value = String(cur.paradas_regreso ?? 0);
+    $<HTMLInputElement>("#e-monto").value = String(cur.monto ?? "");
+    $<HTMLSelectElement>("#e-moneda").value = String(cur.moneda ?? "USD");
+    $<HTMLInputElement>("#e-cupon").value = String(cur.cupon_codigo ?? "");
+    $<HTMLTextAreaElement>("#e-notas").value = String(cur.notas ?? "");
+    $<HTMLInputElement>("#e-dur").value = String(cur.duracion_min ?? "");
+    extras.poner(cur as unknown as Extras, S.veh, Number(cur.pasajeros) || 1);
+  }
+
+  // ── Presentación ───────────────────────────────────────────────────────
+  const pax = () => Math.min(Math.max(Math.floor(num(val("#e-pax"))) || 1, 1), 999);
+  const tienePagos = () => {
+    const e = String(R?.estado_pago ?? "");
+    return !!e && !["no_aplica", "pendiente"].includes(e);
+  };
+
+  function pintarVeh() {
+    pintarBotonesVeh(
+      $("#e-veh"),
+      S.veh,
+      (v) => {
+        S.veh = v;
+        pintarVeh();
+        cambio();
+      },
+      pax(),
+    );
+    $("#e-veh-nota").textContent =
+      S.veh === "custom"
+        ? "Vehículo actual: personalizado. Elige uno de la lista para cambiarlo."
+        : "";
+    const cur = leer();
+    const c = Number(cur.vehiculos ?? 1);
+    $("#e-cant").textContent =
+      c > 1 ? `${c} vehículos (se usan varios desde 14 pasajeros).` : "";
+    const max = String(maxParadas(c));
+    $<HTMLInputElement>("#e-par").max = max;
+    $<HTMLInputElement>("#e-par-r").max = max;
+  }
+
+  function pintarVuelos() {
+    $("#w-vuelo").hidden = !(esAeropuerto(S.o) || val("#e-vuelo").trim());
+    $("#w-vuelo-r").hidden = !(esAeropuerto(S.d) || val("#e-vuelo-r").trim());
+  }
+
+  function mostrar(
+    k: string,
+    v: string | number | null,
+    moneda = leer().moneda,
+  ): string {
+    if (v === null || v === "") return "—";
+    if (k.startsWith("zona_")) return zonaNombre(Number(v)) || String(v);
+    if (k === "vehiculo_id")
+      return catalogo.vehiculos.find((x) => x.id === v)?.label ?? String(v);
+    if (k === "tarifa") return TARIFAS[String(v)] ?? String(v);
+    if (k === "monto") return fmt(Number(v), String(moneda));
+    return String(v);
+  }
+
+  function avisos(dif: V) {
+    const m: string[] = [];
+    const cur = leer();
+    const v = catalogo.vehiculos.find((x) => x.id === S.veh);
+    const p = Number(cur.pasajeros ?? 0);
+    if (v && p >= 1 && p < 14 && p > v.cap)
+      m.push(`${v.label} lleva máximo ${v.cap} pasajeros; elige otro vehículo.`);
+    if (S.o.zona_id && S.o.zona_id === S.d.zona_id)
+      m.push("Origen y destino están en la misma zona: revisa que exista tarifa.");
+    if (dif.tarifa === "economy" && R?.metodo_pago === "efectivo")
+      m.push(
+        "Economy no acepta efectivo: al guardar, el método de pago quedará por definir (enlace, terminal o transferencia).",
+      );
+    const a = $("#e-aviso");
+    a.textContent = m.join(" ");
+    a.hidden = !m.length;
+
+    const tocoPrecio = CON_PRECIO.some((k) => k in dif);
+    const ap = $("#e-aviso-pago");
+    if (tienePagos() && ("monto" in dif || "moneda" in dif)) {
+      ap.textContent =
+        "Esta reserva ya tiene pagos: al guardar, el saldo se recalcula contra lo cobrado.";
+      ap.hidden = false;
+    } else if (tocoPrecio && !calculando && (aMano || fallo)) {
+      ap.textContent =
+        "Cambiaste datos que afectan el precio y el monto no se recalculó. Revísalo, o usa «Recalcular precio».";
+      ap.hidden = false;
+    } else ap.hidden = true;
+  }
+
+  // ── Notas al día ───────────────────────────────────────────────────────
+  // Se parte siempre del último texto escrito por una persona y de los datos que tenía entonces.
+  let notaBase = "";
+  let frasesBase: string[] = [];
+  function frases(): string[] {
+    const cur = leer();
+    return frasesNotas(
+      extras.leer(),
+      Number(cur.paradas_ida ?? 0),
+      Number(cur.paradas_regreso ?? 0),
+      Number(cur.vehiculos ?? 1),
+      catalogo.vehiculos.find((x) => x.id === S.veh)?.label ?? "",
+    );
+  }
+  function fijarNotas() {
+    notaBase = val("#e-notas");
+    frasesBase = frases();
+  }
+  function ponerNotas() {
+    const t = actualizarNotas(notaBase, frasesBase, frases());
+    const el = $<HTMLTextAreaElement>("#e-notas");
+    if (el.value !== t) el.value = t;
+  }
+
+  // ── Precio al día ──────────────────────────────────────────────────────
+  const CON_PRECIO = [
+    "zona_origen_id",
+    "zona_destino_id",
+    "fecha_servicio", // hay recargos por temporada
+    "fecha_regreso",
+    "vehiculo_id",
+    "vehiculos",
+    "paradas_ida",
+    "paradas_regreso",
+    "tarifa",
+    "sillas_bebe",
+    "sillas_nino",
+    "sillas_booster",
+    "moneda",
+    "cupon_codigo",
+  ];
+  let aMano = false; // el monto lo decidió una persona: no se toca
+  let calculando = false;
+  let fallo = false;
+  let consulta = 0; // solo cuenta la respuesta de la última consulta
+  let reloj = 0;
+  let calculado = ""; // datos con los que se calculó el monto actual
+  const datosPrecio = () => {
+    const cur = leer();
+    return JSON.stringify(CON_PRECIO.map((k) => cur[k]));
+  };
+  function detenerCalculo() {
+    clearTimeout(reloj);
+    consulta++;
+    calculando = false;
+    fallo = false;
+  }
+  const mensajePrecio = (t: string) => ($("#e-sugerir-msg").textContent = t);
+  function recalcular() {
+    const datos = datosPrecio();
+    if (datos === calculado) return;
+    calculado = datos;
+    detenerCalculo();
+    if (aMano) return;
+    const cur = leer();
+    if (CON_PRECIO.every((k) => cur[k] === INI[k])) {
+      $<HTMLInputElement>("#e-monto").value = String(INI.monto ?? "");
+      return void mensajePrecio("");
     }
+    calculando = true;
+    mensajePrecio("Calculando el precio…");
+    reloj = window.setTimeout(sugerir, 450);
   }
 
-  function llenarSelect(nombre: string, pares: [string, string][], vacio: string) {
-    const sel = campo(nombre) as HTMLSelectElement;
-    sel.replaceChildren(new Option(vacio, ''), ...pares.map(([v, t]) => new Option(t, v)));
+  function cambio() {
+    extras.actualizar(S.veh, pax());
+    pintarVuelos();
+    ponerNotas();
+    recalcular();
+    const cur = leer();
+    const dif = difs(cur);
+    const llaves = Object.keys(dif);
+    const lista = $("#ed-lista");
+    lista.replaceChildren();
+    for (const k of llaves) {
+      const wrap = document.createElement("div");
+      const dt = document.createElement("dt");
+      dt.textContent = ETQ[k] ?? k;
+      const dd = document.createElement("dd");
+      const antes = document.createElement("span");
+      antes.className = "antes";
+      antes.textContent = mostrar(k, INI[k], INI.moneda);
+      dd.append(antes, document.createTextNode(mostrar(k, dif[k])));
+      wrap.append(dt, dd);
+      lista.append(wrap);
+    }
+    $("#ed-sin-cambios").hidden = llaves.length > 0;
+    $<HTMLButtonElement>("#ed-guardar").disabled = !llaves.length || calculando;
+    const des = $("#e-deshacer");
+    des.hidden =
+      aMano ||
+      calculando ||
+      !("monto" in dif) ||
+      "moneda" in dif ||
+      INI.monto === null;
+    des.textContent = `Dejar el monto anterior (${mostrar("monto", INI.monto)})`;
+    avisos(dif);
   }
 
-  function actualizarVisibilidad() {
-    const redondo = campo('tipo_viaje')!.value === 'round_trip';
-    form.querySelectorAll<HTMLElement>('[data-solo-redondo]').forEach((el) => {
-      el.hidden = !redondo;
+  // ── Pedir el precio ────────────────────────────────────────────────────
+  async function sugerir() {
+    detenerCalculo();
+    const n = consulta;
+    aMano = false;
+    calculado = datosPrecio();
+    const terminar = (texto: string, monto: number | null) => {
+      calculando = false;
+      fallo = monto === null;
+      // Sin precio nuevo se vuelve al guardado: nunca queda el de una consulta anterior.
+      $<HTMLInputElement>("#e-monto").value = String(monto ?? INI.monto ?? "");
+      mensajePrecio(texto);
+      cambio();
+    };
+    if (S.veh === "custom")
+      return terminar("Vehículo personalizado: escribe el precio a mano.", null);
+    if (!S.o.zona_id || !S.d.zona_id || !S.veh)
+      return terminar(
+        "Para calcular el precio elige la zona de origen, la de destino y el vehículo.",
+        null,
+      );
+    calculando = true;
+    mensajePrecio("Calculando el precio…");
+    cambio();
+    const cur = leer();
+    const { ok, data } = await api("/reservas/sugerir-precio", {
+      method: "POST",
+      headers: json,
+      body: JSON.stringify({
+        zona_origen_id: S.o.zona_id,
+        zona_destino_id: S.d.zona_id,
+        vehiculo_id: S.veh,
+        cantidad: cur.vehiculos ?? 1,
+        tipo_viaje: esRedondo ? "round_trip" : "one_way",
+        paradas_ida: cur.paradas_ida ?? 0,
+        paradas_regreso: esRedondo ? (cur.paradas_regreso ?? 0) : 0,
+        moneda: cur.moneda || "USD",
+        ...extras.leer(),
+        fecha: cur.fecha_servicio || undefined,
+        fecha_regreso: esRedondo ? cur.fecha_regreso || undefined : undefined,
+        cupon: cur.cupon_codigo ?? undefined,
+      }),
+    });
+    if (n !== consulta) return; // cambió algo mientras tanto
+    if (!ok) return terminar(data.error ?? "No se pudo calcular el precio.", null);
+    const mon = String(data.moneda ?? cur.moneda);
+    const monto = Number(data.monto);
+    terminar(
+      `Precio calculado: ${fmt(monto, mon)}` +
+        (monto === INI.monto && mon === INI.moneda
+          ? ", igual al guardado."
+          : ` (antes ${fmt(Number(INI.monto ?? 0), String(INI.moneda))}).`) +
+        (data.cupon_aplicado === false
+          ? ` El cupón ${cur.cupon_codigo} no dio descuento.`
+          : ""),
+      monto,
+    );
+  }
+
+  // ── Guardar ────────────────────────────────────────────────────────────
+  function error(t: string) {
+    const e = $("#ed-error");
+    e.textContent = t;
+    e.hidden = !t;
+  }
+
+    // La API entiende "" como "borrar el campo" (igual que lib/reservaForm).
+  function paraEnviar(dif: V): Record<string, string | number> {
+    const out: Record<string, string | number> = {};
+    for (const k of Object.keys(dif)) out[k] = dif[k] === null ? "" : dif[k]!;
+    return out;
+  }
+
+  async function guardar() {
+    error("");
+    if (calculando) return error("Espera a que termine de calcularse el precio.");
+    const cur = leer();
+    const dif = difs(cur);
+    if (!Object.keys(dif).length) return error("No hay cambios que guardar.");
+
+    // Validaciones
+    if (!cur.origen || !cur.destino)
+      return error("Origen y destino son obligatorios.");
+    if (cur.origen !== INI.origen && !cur.zona_origen_id)
+      return error("Elige una sugerencia o la zona del origen.");
+    if (cur.destino !== INI.destino && !cur.zona_destino_id)
+      return error("Elige una sugerencia o la zona del destino.");
+    if (!cur.fecha_servicio || !cur.hora_servicio)
+      return error("Fecha y hora son obligatorias.");
+    const p = Number(cur.pasajeros);
+    if (!(p >= 1 && p <= 999)) return error("Pasajeros: entre 1 y 999.");
+    if (!S.veh) return error("Elige un vehículo.");
+    if (
+      Object.keys(dif).some((k) =>
+        /^(sillas_|bebidas_|tarifa$|vehiculo_id$|pasajeros$)/.test(k),
+      )
+    ) {
+      const ex = extras.errores();
+      if (ex.length) return error(`Extras: ${ex.join("; ")}.`);
+    }
+    if (cur.monto === null || Number(cur.monto) < 0)
+      return error("Indica el monto.");
+    if (esRedondo) {
+      if (!cur.fecha_regreso || !cur.hora_regreso)
+        return error("Un viaje redondo necesita fecha y hora de regreso.");
+      if (String(cur.fecha_regreso) < String(cur.fecha_servicio))
+        return error("El regreso no puede ser antes de la ida.");
+    }
+
+    // Una zona vacía nunca se manda: no se borra la que ya había.
+    for (const k of ["zona_origen_id", "zona_destino_id"])
+      if (k in dif && dif[k] === null) delete dif[k];
+
+    const btn = $<HTMLButtonElement>("#ed-guardar");
+    btn.disabled = true;
+    const res = await api(`/reservas/${id}`, {
+      method: "PATCH",
+      headers: json,
+      body: JSON.stringify(paraEnviar(dif)),
+    });
+    if (!res.ok) {
+      error(res.data.error ?? "No se pudo guardar. Intenta de nuevo.");
+      btn.disabled = false;
+      return;
+    }
+    INI = cur; // lo guardado pasa a ser el nuevo punto de partida
+    detenerCalculo();
+    aMano = false;
+    calculado = datosPrecio();
+    mensajePrecio("");
+    fijarNotas();
+    const nuevo = await api(`/reservas/${id}`);
+    if (nuevo.ok && nuevo.data.reserva) {
+      R = nuevo.data.reserva;
+      pintarCabecera();
+    }
+    cambio();
+    await confirmarGuardado({
+      titulo: "Reserva actualizada",
+      mensaje: "Los cambios de la reserva se guardaron correctamente.",
+      volverHref: `/reservas/${id}`,
+      volverTexto: "Volver a la reserva",
+      seguirTexto: "Seguir editando",
     });
   }
 
-  function mostrarError(texto: string) {
-    errorEl.textContent = texto;
-    errorEl.hidden = false;
+  // ── Cabecera ───────────────────────────────────────────────────────────
+  function pintarCabecera() {
+    $("#ed-codigo").textContent = R.codigo ?? `Reserva ${id}`;
+    $("#ed-cliente").textContent = R.cliente_nombre ?? R.nombre ?? "";
+    $("#ed-estado").textContent = ESTADOS[R.estado] ?? R.estado ?? "";
+    $("#ed-cancelada").hidden = R.estado !== "cancelada";
+    $("#ed-pago-estado").textContent =
+      PAGOS[R.estado_pago] ?? R.estado_pago ?? "—";
+    $("#ed-pago-metodo").textContent =
+      METODOS[R.metodo_pago] ?? R.metodo_pago ?? "—";
   }
+
+  const TIPOS: Record<string, string> = {
+    one_way: "Sencillo",
+    round_trip: "Redondo",
+    custom: "Personalizado",
+  };
 
   async function iniciar() {
-    const rc = await fetch(`${API_URL}/catalogos`, opts);
-    if (rc.status === 401) return void (window.location.href = '/login');
-    if (!rc.ok) return void (msg.textContent = 'No se pudieron cargar los catálogos.');
-    const cat: {
-      zonas: { id: number; nombre: string }[];
-      vehiculos: { id: string; label: string; capacidad: string }[];
-    } = await rc.json();
-
-    llenarSelect('vehiculo_id', cat.vehiculos.map((v) => [v.id, `${v.label} (${v.capacidad})`]), 'Elige…');
-    llenarSelect('zona_origen_id', cat.zonas.map((z) => [String(z.id), z.nombre]), '—');
-    llenarSelect('zona_destino_id', cat.zonas.map((z) => [String(z.id), z.nombre]), '—');
-
-    if (modo === 'editar') {
-      const rr = await fetch(`${API_URL}/reservas/${id}`, opts);
-      if (rr.status === 401) return void (window.location.href = '/login');
-      if (!rr.ok) return void (msg.textContent = 'No se encontró la reserva.');
-      const { reserva } = await rr.json();
-      escribir(reserva);
+    const msg = $("#ed-msg");
+    let okCat = false;
+    let rr: { ok: boolean; data: any } | null = null;
+    try {
+      [okCat, rr] = await Promise.all([cargarCatalogo(), api(`/reservas/${id}`)]);
+    } catch {
+      return;
     }
+    if (!okCat)
+      return void (msg.textContent = "No se pudieron cargar los catálogos.");
+    if (!rr?.ok || !rr.data.reserva)
+      return void (msg.textContent = "No se encontró la reserva.");
 
-    inicial = leer();
-    actualizarVisibilidad();
+    R = rr.data.reserva;
+    const hermanos: any[] = (rr.data.hermanos ?? []).filter(
+      (h: any) => String(h.id) !== String(R.id ?? id),
+    );
+
+    esMulti =
+      !!R.reserva_padre || Number(R.tramos_total) > 1 || hermanos.length > 0;
+    esRedondo = !esMulti && R.tipo_viaje === "round_trip";
+    pintarCabecera();
+    $("#ed-volver").setAttribute("href", `/reservas/${id}`);
+    $("#ed-ver-pagos").setAttribute("href", `/reservas/${id}`);
+
+    // Tipo de viaje: solo informativo
+    $("#ed-tipo").textContent = esMulti
+      ? `Multi-ruta · traslado ${R.tramo_indice ?? "?"} de ${R.tramos_total ?? "?"}`
+      : (TIPOS[R.tipo_viaje] ?? R.tipo_viaje ?? "");
+
+    if (hermanos.length) {
+      const cont = $("#ed-hermanos-lista");
+      cont.replaceChildren();
+      for (const h of hermanos) {
+        const a = document.createElement("a");
+        a.href = `/reservas/${h.id}/editar`;
+        a.textContent = h.tramo_indice
+          ? `Traslado ${h.tramo_indice}`
+          : String(h.codigo ?? h.id);
+        a.title = [h.origen, h.destino].filter(Boolean).join(" → ");
+        cont.append(a, document.createTextNode(" "));
+      }
+      $("#ed-hermanos").hidden = false;
+    }
+    $("#w-regreso").hidden = !esRedondo;
+    $("#w-par-r").hidden = !esRedondo;
+
+    INI = desdeReserva(R);
+    poner(INI);
+    fijarNotas();
+
+    // Lugares con zona (mismo control que Nueva reserva)
+    const lo = iniciarLugar($(".lugar[data-lugar='o']"), "o", () => S.o, cambio);
+    const ld = iniciarLugar($(".lugar[data-lugar='d']"), "d", () => S.d, cambio);
+    lo.poner({
+      texto: String(INI.origen ?? ""),
+      zona_id: INI.zona_origen_id as number | null,
+      ancla_id: null,
+      tipo: null,
+      auto: true,
+    });
+    ld.poner({
+      texto: String(INI.destino ?? ""),
+      zona_id: INI.zona_destino_id as number | null,
+      ancla_id: null,
+      tipo: null,
+      auto: true,
+    });
+
+    calculado = datosPrecio(); // al abrir no se recalcula: el monto guardado vale para estos datos
+
+    // Eventos
+    for (const s of [
+      "#e-fecha",
+      "#e-hora",
+      "#e-vuelo",
+      "#e-fecha-r",
+      "#e-hora-r",
+      "#e-vuelo-r",
+      "#e-par",
+      "#e-par-r",
+      "#e-cupon",
+      "#e-dur",
+    ])
+      $(s).addEventListener("input", cambio);
+    $("#e-notas").addEventListener("input", () => {
+      fijarNotas();
+      cambio();
+    });
+    $("#e-monto").addEventListener("input", () => {
+      detenerCalculo();
+      aMano = true;
+      mensajePrecio("Monto puesto a mano: ya no se recalcula solo.");
+      cambio();
+    });
+    $("#e-deshacer").addEventListener("click", () => {
+      detenerCalculo();
+      aMano = true;
+      $<HTMLInputElement>("#e-monto").value = String(INI.monto ?? "");
+      mensajePrecio("Se dejó el monto anterior: ya no se recalcula solo.");
+      cambio();
+    });
+    $("#e-moneda").addEventListener("change", cambio);
+    $("#e-pax").addEventListener("input", () => {
+      pintarVeh();
+      cambio();
+    });
+    $("#e-sugerir").addEventListener("click", sugerir);
+    $("#ed-guardar").addEventListener("click", guardar);
+
+    pintarVeh();
+    cambio();
     msg.hidden = true;
-    form.hidden = false;
+    $("#ed-grid").hidden = false;
   }
 
-  campo('tipo_viaje')!.addEventListener('change', actualizarVisibilidad);
-
-  sugerir.addEventListener('click', async () => {
-    const v = leer();
-    sugerirMsg.textContent = 'Consultando…';
-    const res = await fetch(`${API_URL}/reservas/sugerir-precio`, {
-      ...opts,
-      method: 'POST',
-      headers: json,
-      body: JSON.stringify({
-        zona_origen_id: Number(v.zona_origen_id) || undefined,
-        zona_destino_id: Number(v.zona_destino_id) || undefined,
-        vehiculo_id: v.vehiculo_id,
-        tipo_viaje: v.tipo_viaje,
-        paradas_ida: Number(campo('paradas_ida')!.value) || 0,
-        paradas_regreso: v.tipo_viaje === 'round_trip' ? Number(campo('paradas_regreso')!.value) || 0 : 0,
-        moneda: v.moneda || 'USD',
-        cupon: v.cupon_codigo,
-      }),
-    }).catch(() => null);
-
-    const data = res ? await res.json().catch(() => ({})) : {};
-    if (!res || !res.ok) {
-      sugerirMsg.textContent = data.error ?? 'No se pudo sugerir el precio.';
-      return;
-    }
-    campo('monto')!.value = String(data.monto);
-    if (data.moneda) campo('moneda')!.value = data.moneda;
-    sugerirMsg.textContent = `Sugerido: ${data.monto} ${data.moneda ?? ''}. Puedes editarlo.`;
-  });
-
-  form.addEventListener('submit', async (e) => {
-    e.preventDefault();
-    errorEl.hidden = true;
-    guardar.disabled = true;
-
-    const actual = leer();
-    let res: Response | null;
-
-    if (modo === 'crear') {
-      const cuerpo = {
-        ...datosNuevos(actual),
-        nombre: campo('nombre')!.value.trim(),
-        email: campo('email')!.value.trim(),
-        telefono: campo('telefono')!.value.trim(),
-        es_venta: (campo('es_venta') as HTMLInputElement).checked,
-      };
-      res = await fetch(`${API_URL}/reservas/manual`, {
-        ...opts, method: 'POST', headers: json, body: JSON.stringify(cuerpo),
-      }).catch(() => null);
-    } else {
-      const dif = cambios(inicial, actual);
-      if (!Object.keys(dif).length) {
-        window.location.href = `/reservas/${id}`;
-        return;
-      }
-      res = await fetch(`${API_URL}/reservas/${id}`, {
-        ...opts, method: 'PATCH', headers: json, body: JSON.stringify(dif),
-      }).catch(() => null);
-    }
-
-    if (res && res.status === 401) return void (window.location.href = '/login');
-    const data = res ? await res.json().catch(() => ({})) : {};
-    if (!res || !res.ok) {
-      mostrarError(data.error ?? 'No se pudo guardar. Intenta de nuevo.');
-      guardar.disabled = false;
-      return;
-    }
-    window.location.href = modo === 'crear' ? `/reservas/${data.id}` : `/reservas/${id}`;
-  });
-
-  document.addEventListener('auth-ready', iniciar);
+  document.addEventListener("auth-ready", iniciar);
 </script>

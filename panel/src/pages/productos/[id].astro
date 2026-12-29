@@ -1,0 +1,10 @@
+---
+// panel/src/pages/productos/[id].astro
+import AppLayout from '../../layouts/AppLayout.astro';
+import ProductoForm from '../../components/ProductoForm.astro';
+
+const { id } = Astro.params;
+---
+<AppLayout title="Producto">
+  <ProductoForm modo="editar" id={id} />
+</AppLayout>

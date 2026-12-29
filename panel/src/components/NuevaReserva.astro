@@ -1,0 +1,2624 @@
+---
+// panel/src/components/NuevaReserva.astro
+// Pantalla "Nueva reserva": cliente, viaje (sencillo o redondo), precio, cobro y notas.
+// La edición de una reserva sigue en ReservaForm.astro.
+---
+
+<div class="nr" id="nr-root">
+  <h1>Nueva reserva</h1>
+  <p id="nr-msg" class="muted">
+    Cargando…
+  </p>
+
+  <div id="nr-hecho" class="tarjeta" hidden></div>
+
+  <div id="nr-grid" class="nr-grid" hidden>
+    <div class="nr-col">
+      <!-- 1 · CLIENTE -->
+      <section class="tarjeta">
+        <h2>
+          <span class="num">1</span> Cliente
+        </h2>
+        <div id="cl-elegido" class="cl-elegido" hidden>
+          <div>
+            <strong id="cl-nombre"></strong>
+            <div class="muted" id="cl-detalle"></div>
+          </div>
+          <button type="button" class="boton-sec" id="cl-cambiar">
+            Cambiar
+          </button>
+        </div>
+        <div id="cl-buscar">
+          <div class="lugar">
+            <label class="campo">
+              <span>Buscar cliente existente</span>
+              <input
+                id="cl-q"
+                type="text"
+                autocomplete="off"
+                placeholder="Nombre, correo o teléfono"
+              />
+            </label>
+            <ul class="lg-lista" id="cl-lista" hidden></ul>
+          </div>
+          <p class="muted sep">¿Es nuevo? Llena sus datos:</p>
+          <div class="rejilla">
+            <label class="campo">
+              <span>Nombre *</span>
+              <input id="cl-n" type="text" />
+            </label>
+            <label class="campo">
+              <span>Idioma</span>
+              <select id="cl-i">
+                <option value="es">Español</option>
+                <option value="en">Inglés</option>
+              </select>
+            </label>
+            <label class="campo">
+              <span>Correo</span>
+              <input id="cl-e" type="email" />
+            </label>
+            <label class="campo">
+              <span>Teléfono</span>
+              <input id="cl-t" type="tel" placeholder="+52 998 123 4567" />
+            </label>
+          </div>
+        </div>
+      </section>
+
+      <!-- 2 · VIAJE -->
+      <section class="tarjeta">
+        <h2>
+          <span class="num">2</span> Viaje
+        </h2>
+        <div class="seg" id="v-tipo">
+          <button type="button" data-v="one_way" class="on">
+            Sencillo
+          </button>
+          <button type="button" data-v="round_trip">
+            Redondo
+          </button>
+          <button type="button" data-v="multi">
+            Multi-ruta
+          </button>
+        </div>
+        <div id="v-sencillo">
+          <div class="rejilla sep">
+            <div class="lugar" data-lugar="o">
+              <div class="campo">
+                <label class="lg-et" for="lg-o">
+                  Origen *
+                </label>
+                <div class="lg-caja">
+                  <input
+                    id="lg-o"
+                    class="lg-input"
+                    type="text"
+                    autocomplete="off"
+                    placeholder="Aeropuerto, hotel o dirección"
+                  />
+                  <div class="lg-pop" hidden>
+                    <ul class="lg-ul"></ul>
+                    <div class="lg-pie"></div>
+                  </div>
+                </div>
+              </div>
+              <div class="lg-zona">
+                <span class="chip"></span>
+                <button type="button" class="enlace lg-cambiar">
+                  cambiar zona
+                </button>
+                <select class="lg-sel" hidden></select>
+              </div>
+            </div>
+            <div class="lugar" data-lugar="d">
+              <div class="campo">
+                <label class="lg-et" for="lg-d">
+                  Destino *
+                </label>
+                <div class="lg-caja">
+                  <input
+                    id="lg-d"
+                    class="lg-input"
+                    type="text"
+                    autocomplete="off"
+                    placeholder="Hotel, atracción o dirección"
+                  />
+                  <div class="lg-pop" hidden>
+                    <ul class="lg-ul"></ul>
+                    <div class="lg-pie"></div>
+                  </div>
+                </div>
+              </div>
+              <div class="lg-zona">
+                <span class="chip"></span>
+                <button type="button" class="enlace lg-cambiar">
+                  cambiar zona
+                </button>
+                <select class="lg-sel" hidden></select>
+              </div>
+            </div>
+          </div>
+
+          <div class="rejilla sep">
+            <label class="campo">
+              <span>Fecha *</span>
+              <input id="v-fecha" type="date" />
+            </label>
+            <label class="campo">
+              <span>Hora *</span>
+              <input id="v-hora" type="time" />
+            </label>
+            <label class="campo" id="w-vuelo" hidden>
+              <span>Vuelo</span>
+              <input id="v-vuelo" type="text" placeholder="Ej. AM 123" />
+            </label>
+            <label class="campo">
+              <span>Paradas extra (ida)</span>
+              <input id="v-par" type="number" min="0" max="5" value="0" />
+            </label>
+          </div>
+
+          <div id="w-regreso" class="rejilla sep" hidden>
+            <label class="campo">
+              <span>Fecha de regreso *</span>
+              <input id="v-fecha-r" type="date" />
+            </label>
+            <label class="campo">
+              <span>Hora de regreso *</span>
+              <input id="v-hora-r" type="time" />
+            </label>
+            <label class="campo" id="w-vuelo-r" hidden>
+              <span>Vuelo de regreso</span>
+              <input id="v-vuelo-r" type="text" />
+            </label>
+            <label class="campo">
+              <span>Paradas extra (regreso)</span>
+              <input id="v-par-r" type="number" min="0" max="5" value="0" />
+            </label>
+          </div>
+        </div>
+        <div id="v-multi" hidden>
+          <div id="mt-lista" class="mt-lista"></div>
+          <div class="fila sep">
+            <button type="button" class="boton-sec" id="mt-add">
+              + Agregar traslado
+            </button>
+            <button type="button" class="boton-sec" id="mt-ret">
+              ↩ Agregar regreso (invierte el último)
+            </button>
+          </div>
+          <p class="muted" id="mt-cuenta"></p>
+        </div>
+        <div class="rejilla sep">
+          <label class="campo">
+            <span>Pasajeros *</span>
+            <input id="v-pax" type="number" min="1" max="999" value="2" />
+          </label>
+          <div class="campo">
+            <span>Vehículo *</span>
+            <div id="v-veh" class="veh"></div>
+          </div>
+        </div>
+        <div id="v-extras" class="sep"></div>
+        <p id="v-aviso" class="aviso" hidden></p>
+      </section>
+      <template id="tpl-tramo">
+        <div class="mt-tramo">
+          <div class="mt-cab">
+            <strong class="mt-tit">Traslado</strong>
+            <button type="button" class="enlace mt-quitar">
+              Quitar
+            </button>
+          </div>
+          <div class="rejilla">
+            <div class="lugar" data-lugar="o">
+              <div class="campo">
+                <label class="lg-et">Origen *</label>
+                <div class="lg-caja">
+                  <input
+                    class="lg-input"
+                    type="text"
+                    autocomplete="off"
+                    placeholder="Aeropuerto, hotel o dirección"
+                  />
+                  <div class="lg-pop" hidden>
+                    <ul class="lg-ul"></ul>
+                    <div class="lg-pie"></div>
+                  </div>
+                </div>
+              </div>
+              <div class="lg-zona">
+                <span class="chip"></span>
+                <button type="button" class="enlace lg-cambiar">
+                  cambiar zona
+                </button>
+                <select class="lg-sel" hidden></select>
+              </div>
+            </div>
+            <div class="lugar" data-lugar="d">
+              <div class="campo">
+                <label class="lg-et">Destino *</label>
+                <div class="lg-caja">
+                  <input
+                    class="lg-input"
+                    type="text"
+                    autocomplete="off"
+                    placeholder="Hotel, atracción o dirección"
+                  />
+                  <div class="lg-pop" hidden>
+                    <ul class="lg-ul"></ul>
+                    <div class="lg-pie"></div>
+                  </div>
+                </div>
+              </div>
+              <div class="lg-zona">
+                <span class="chip"></span>
+                <button type="button" class="enlace lg-cambiar">
+                  cambiar zona
+                </button>
+                <select class="lg-sel" hidden></select>
+              </div>
+            </div>
+          </div>
+          <div class="rejilla sep">
+            <label class="campo">
+              <span>Fecha *</span>
+              <input class="mt-fecha" type="date" />
+            </label>
+            <label class="campo">
+              <span>Hora *</span>
+              <input class="mt-hora" type="time" />
+            </label>
+            <label class="campo mt-w-vuelo" hidden>
+              <span>Vuelo</span>
+              <input class="mt-vuelo" type="text" placeholder="Ej. AM 123" />
+            </label>
+            <div class="campo">
+              <span>Vehículo *</span>
+              <div class="veh mt-veh"></div>
+            </div>
+          </div>
+          <div class="rejilla sep">
+            <label class="campo">
+              <span>Pasajeros *</span>
+              <input
+                class="mt-pax"
+                type="number"
+                min="1"
+                max="999"
+                value="2"
+              />
+            </label>
+            <label class="campo">
+              <span>Paradas extra</span>
+              <input class="mt-par" type="number" min="0" value="0" />
+            </label>
+            <label class="campo" style="grid-column: 1 / -1">
+              <span>Nota de este traslado</span>
+              <input
+                class="mt-nota"
+                type="text"
+                maxlength="300"
+                placeholder="Hotel, habitación, equipaje…"
+              />
+            </label>
+          </div>
+          <div class="mt-extras sep"></div>
+          <label class="check sep">
+            <input class="mt-man-on" type="checkbox" />{" "}
+            <span>Precio a mano en este traslado</span>
+          </label>
+          <div class="mt-man rejilla sep" hidden>
+            <label class="campo">
+              <span>Precio *</span>
+              <input class="mt-monto" type="number" min="0" step="0.01" />
+            </label>
+            <div class="campo">
+              <span>Motivo * (queda en el historial)</span>
+              <select class="mt-mot-sel">
+                <option value="">Elige el motivo…</option>
+                <option>Zona sin tarifa (fuera de los polígonos)</option>
+                <option>Acuerdo con agencia</option>
+                <option>Cliente frecuente / tarifa especial</option>
+                <option>Cortesía o promoción</option>
+                <option>Servicio personalizado o por horas</option>
+                <option>Paradas extra o tiempo de espera</option>
+                <option>Corrección de tarifa</option>
+                <option value="__otro">Otro (escribir)…</option>
+              </select>
+              <input
+                class="mt-motivo"
+                type="text"
+                maxlength="200"
+                placeholder="Escribe el motivo"
+                hidden
+              />
+            </div>
+          </div>
+          <div class="mt-precio muted"></div>
+        </div>
+      </template>
+      <!-- 3 · PRECIO -->
+      <section class="tarjeta">
+        <h2>
+          <span class="num">3</span> Precio
+        </h2>
+        <div class="rejilla">
+          <label class="campo">
+            <span>Moneda</span>
+            <select id="p-moneda">
+              <option>USD</option>
+              <option>MXN</option>
+              <option>CAD</option>
+            </select>
+          </label>
+          <div class="campo">
+            <span>Cupón</span>
+            <div class="fila">
+              <input id="p-cupon" type="text" placeholder="Opcional" />
+              <button type="button" class="boton-sec" id="p-aplicar">
+                Aplicar
+              </button>
+            </div>
+          </div>
+        </div>
+        <div id="p-caja" class="precio-caja"></div>
+        <label class="check sep">
+          <input id="p-manual-on" type="checkbox" />{" "}
+          <span>Poner el precio a mano (no usar la tarifa)</span>
+        </label>
+        <div id="p-manual" class="rejilla sep" hidden>
+          <label class="campo">
+            <span>Precio total *</span>
+            <input id="p-monto" type="number" min="0" step="0.01" />
+          </label>
+          <div class="campo">
+            <span>Motivo * (queda en el historial)</span>
+            <select id="p-motivo-sel">
+              <option value="">Elige el motivo…</option>
+              <option>Zona sin tarifa (fuera de los polígonos)</option>
+              <option>Acuerdo con agencia</option>
+              <option>Cliente frecuente / tarifa especial</option>
+              <option>Cortesía o promoción</option>
+              <option>Servicio personalizado o por horas</option>
+              <option>Paradas extra o tiempo de espera</option>
+              <option>Corrección de tarifa</option>
+              <option value="__otro">Otro (escribir)…</option>
+            </select>
+            <input
+              id="p-motivo"
+              type="text"
+              maxlength="200"
+              placeholder="Escribe el motivo"
+              hidden
+            />
+          </div>
+        </div>
+      </section>
+
+      <!-- 4 · COBRO -->
+      <section class="tarjeta">
+        <h2>
+          <span class="num">4</span> Cobro
+        </h2>
+        <div class="opciones" id="c-modo">
+          <label class="opcion" data-m="enlace">
+            <input type="radio" name="modo" value="enlace" />
+            <strong>Enlace de pago</strong>
+            <span>
+              Stripe. Cuenta como pago en línea. Al pagarse, pasa sola a
+              Confirmada.
+            </span>
+          </label>
+          <label class="opcion" data-m="efectivo">
+            <input type="radio" name="modo" value="efectivo" checked />
+            <strong id="c-ef-t">Efectivo / terminal</strong>
+            <span id="c-ef-d">
+              Reserva confirmada. Se cobra al servicio, o registras un anticipo
+              ya recibido.
+            </span>
+          </label>
+          <label class="opcion" data-m="cotizacion">
+            <input type="radio" name="modo" value="cotizacion" />
+            <strong>Solo cotización</strong>
+            <span>No es venta. Queda como cotización pendiente.</span>
+          </label>
+        </div>
+
+        <div id="c-ant" class="sep" hidden>
+          <label class="check">
+            <input id="c-ya" type="checkbox" />{" "}
+            <span>Ya recibí un pago (anticipo o total)</span>
+          </label>
+          <p id="c-reco" class="aviso" hidden></p>
+          <div id="c-campos" class="rejilla sep" hidden>
+            <label class="campo">
+              <span>Método</span>
+              <select id="c-metodo">
+                <option value="efectivo">Efectivo</option>
+                <option value="transferencia">Transferencia</option>
+                <option value="terminal">Terminal</option>
+              </select>
+            </label>
+            <label class="campo">
+              <span>Monto recibido</span>
+              <input id="c-recibido" type="number" min="0" step="0.01" />
+            </label>
+            <label class="campo">
+              <span>Moneda recibida</span>
+              <select id="c-mon">
+                <option>USD</option>
+                <option>MXN</option>
+                <option>CAD</option>
+              </select>
+            </label>
+            <label class="campo" id="c-w-equiv" hidden>
+              <span>Equivale a (en la moneda de la reserva)</span>
+              <input id="c-equiv" type="number" min="0" step="0.01" />
+            </label>
+            <label class="campo">
+              <span>Referencia</span>
+              <input
+                id="c-ref"
+                type="text"
+                placeholder="Folio, autorización…"
+              />
+            </label>
+            <label class="campo">
+              <span>Nota</span>
+              <input id="c-nota" type="text" />
+            </label>
+          </div>
+        </div>
+      </section>
+
+      <!-- 5 · NOTAS -->
+      <section class="tarjeta">
+        <h2>
+          <span class="num">5</span> Notas
+        </h2>
+        <label class="campo">
+          <span>
+            Notas para el equipo (equipaje, habitación…)
+          </span>
+          <textarea id="n-notas" rows="3"></textarea>
+        </label>
+      </section>
+      <!-- 6 · ASIGNACIÓN (opcional) -->
+      <section class="tarjeta" id="as-sec" hidden>
+        <h2>
+          <span class="num">6</span> Asignación{" "}
+          <span class="muted">(opcional)</span>
+        </h2>
+        <p class="muted">
+          Elige chofer y unidad ahora, o déjalo para después desde Servicios.
+        </p>
+        <label class="check sep" id="as-w-mismo" hidden>
+          <input id="as-mismo" type="checkbox" checked />
+          <span>Mismo chofer y unidad para el regreso</span>
+        </label>
+        <div id="as-lista" class="as-lista"></div>
+      </section>
+    </div>
+
+    <aside class="nr-resumen">
+      <div class="tarjeta">
+        <h2>Resumen</h2>
+        <dl id="r-lista" class="r-lista"></dl>
+        <div class="r-total">
+          <span>Total</span>
+          <strong id="r-total">—</strong>
+        </div>
+        <ul id="r-faltan" class="r-faltan" hidden></ul>
+        <p id="r-error" class="error" role="alert" hidden></p>
+        <button type="button" id="r-crear" class="primario">
+          Crear reserva
+        </button>
+        <a class="boton-sec ancho" href="/reservas">
+          Cancelar
+        </a>
+      </div>
+    </aside>
+  </div>
+</div>
+
+<style is:global>
+  .nr [hidden] {
+    display: none !important;
+  }
+  .nr h1 {
+    font-family: var(--font-display);
+    font-weight: 500;
+    font-size: 1.5rem;
+    margin: 0 0 20px;
+  }
+  .nr h2 {
+    font-size: 1rem;
+    font-weight: 600;
+    margin: 0 0 14px;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+  }
+  .nr .num {
+    display: inline-grid;
+    place-items: center;
+    width: 22px;
+    height: 22px;
+    border-radius: 50%;
+    background: var(--accent);
+    color: var(--on-accent);
+    font-size: 0.75rem;
+  }
+  .nr .muted {
+    color: var(--text-muted);
+    font-size: 0.85rem;
+  }
+  .nr .sep {
+    margin-top: 14px;
+  }
+  .nr-grid {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 320px;
+    gap: 24px;
+    align-items: start;
+  }
+  .nr-col {
+    display: grid;
+    gap: 16px;
+  }
+  .nr-resumen {
+    position: sticky;
+    top: var(--nr-top, 16px);
+    max-height: calc(100vh - var(--nr-top, 16px) - 16px);
+    overflow-y: auto;
+  }
+
+  .nr .tarjeta {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-lg);
+    padding: 18px;
+  }
+  .nr .rejilla {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 14px 18px;
+  }
+  .nr .campo {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+  }
+  .nr .campo > span {
+    font-size: 0.85rem;
+    color: var(--text-muted);
+  }
+  .nr input,
+  .nr select,
+  .nr textarea {
+    background: var(--bg);
+    border: 1px solid var(--border);
+    color: var(--text);
+    border-radius: var(--radius);
+    padding: 8px 10px;
+    font-family: var(--font-body);
+    font-size: 0.9rem;
+    width: 100%;
+    box-sizing: border-box;
+  }
+  .nr input[type="checkbox"],
+  .nr input[type="radio"] {
+    width: auto;
+  }
+  .nr .check {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    font-size: 0.9rem;
+  }
+  .nr .fila {
+    display: flex;
+    gap: 8px;
+  }
+  .nr .boton-sec {
+    background: transparent;
+    border: 1px solid var(--border);
+    color: var(--text);
+    border-radius: var(--radius);
+    padding: 8px 14px;
+    font-size: 0.85rem;
+    cursor: pointer;
+    text-decoration: none;
+    text-align: center;
+    white-space: nowrap;
+  }
+  .nr .boton-sec:hover {
+    border-color: var(--accent);
+    color: var(--accent);
+  }
+  .nr .ancho {
+    display: block;
+    margin-top: 8px;
+  }
+  .nr .enlace {
+    background: none;
+    border: none;
+    color: var(--accent);
+    cursor: pointer;
+    font-size: 0.8rem;
+    padding: 0;
+    text-decoration: underline;
+  }
+  .nr .primario {
+    width: 100%;
+    background: var(--accent);
+    color: var(--on-accent);
+    border: none;
+    border-radius: var(--radius);
+    padding: 11px;
+    font-weight: 600;
+    font-size: 0.95rem;
+    cursor: pointer;
+  }
+  .nr .primario:hover {
+    background: var(--accent-hover);
+  }
+  .nr .primario:disabled {
+    opacity: 0.6;
+    cursor: default;
+  }
+  .nr .error {
+    color: var(--error);
+    font-size: 0.88rem;
+  }
+  .nr .aviso {
+    background: var(--surface-2);
+    border-left: 3px solid var(--accent);
+    padding: 8px 12px;
+    font-size: 0.85rem;
+    border-radius: var(--radius);
+    margin: 10px 0 0;
+  }
+
+  .nr .seg {
+    display: inline-flex;
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    overflow: hidden;
+  }
+  .nr .seg button {
+    background: transparent;
+    border: none;
+    color: var(--text);
+    padding: 8px 16px;
+    font-size: 0.88rem;
+    cursor: pointer;
+  }
+  .nr .seg button.on {
+    background: var(--accent);
+    color: var(--on-accent);
+    font-weight: 600;
+  }
+  .nr .seg button:disabled {
+    color: var(--text-muted);
+    cursor: default;
+  }
+
+  .nr .lugar {
+    position: relative;
+  }
+  .nr .lg-et {
+    font-size: 0.85rem;
+    color: var(--text-muted);
+  }
+  .nr .lg-caja {
+    position: relative;
+  }
+  .nr .lg-pop {
+    position: absolute;
+    z-index: 30;
+    left: 0;
+    right: 0;
+    top: calc(100% + 6px);
+    min-width: 280px;
+    background: #fff;
+    color: #1c1e22;
+    border: 1px solid #e0e0e0;
+    border-radius: 12px;
+    overflow: hidden;
+    box-shadow:
+      0 12px 32px rgba(0, 0, 0, 0.2),
+      0 2px 8px rgba(0, 0, 0, 0.08);
+  }
+  .nr .lg-ul {
+    list-style: none;
+    margin: 0;
+    padding: 4px 0;
+    max-height: 300px;
+    overflow-y: auto;
+  }
+  .nr .lg-ul .cab {
+    padding: 10px 16px 4px;
+    font-size: 0.68rem;
+    font-weight: 700;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    color: #667085;
+  }
+  .nr .lg-ul .cab:not(:first-child) {
+    border-top: 1px solid #eee;
+    margin-top: 4px;
+    padding-top: 12px;
+  }
+  .nr .lg-ul .it {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    padding: 8px 16px;
+    cursor: pointer;
+  }
+  .nr .lg-ul .it:hover {
+    background: #f6f1e6;
+  }
+  .nr .lg-ul .ic {
+    flex: none;
+    display: grid;
+    place-items: center;
+    width: 34px;
+    height: 34px;
+    border-radius: 50%;
+    background: #f3ecd9;
+    color: #8c6b2a;
+  }
+  .nr .lg-ul .tx {
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+  }
+  .nr .lg-ul .tx b {
+    font-size: 0.92rem;
+    font-weight: 700;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .nr .lg-ul .tx small {
+    font-size: 0.78rem;
+    color: #667085;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .nr .lg-pie {
+    padding: 8px 16px;
+    border-top: 1px solid #eee;
+  }
+  .nr .lg-pie img {
+    display: block;
+    height: 18px;
+    margin-left: auto;
+  }
+  .nr .lg-pie.hint {
+    font-size: 0.8rem;
+    color: #667085;
+  }
+  .nr .lg-lista {
+    position: absolute;
+    z-index: 30;
+    left: 0;
+    right: 0;
+    top: 100%;
+    margin: 2px 0 0;
+    padding: 4px;
+    list-style: none;
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    box-shadow: 0 8px 24px rgba(0, 0, 0, 0.25);
+    max-height: 320px;
+    overflow-y: auto;
+  }
+  .nr .lg-lista li {
+    padding: 7px 10px;
+    border-radius: 4px;
+    cursor: pointer;
+    font-size: 0.88rem;
+    display: flex;
+    gap: 8px;
+    align-items: baseline;
+  }
+  .nr .lg-lista li:hover,
+  .nr .lg-lista li.act {
+    background: var(--surface-2);
+  }
+  .nr .lg-lista li small {
+    color: var(--text-muted);
+    margin-left: auto;
+    font-size: 0.75rem;
+    white-space: nowrap;
+  }
+  .nr .lg-lista .cab {
+    font-size: 0.7rem;
+    text-transform: uppercase;
+    letter-spacing: 0.06em;
+    color: var(--text-muted);
+    padding: 6px 10px 2px;
+    cursor: default;
+  }
+  .nr .lg-lista .cab:hover {
+    background: none;
+  }
+  .nr .lg-zona {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin-top: 6px;
+    min-height: 26px;
+    flex-wrap: wrap;
+  }
+  .nr .chip {
+    font-size: 0.78rem;
+    padding: 3px 10px;
+    border-radius: 99px;
+    background: var(--surface-2);
+    border: 1px solid var(--border);
+  }
+  .nr .chip.ok {
+    border-color: var(--accent);
+    color: var(--accent);
+  }
+  .nr .chip.mal {
+    border-color: var(--error);
+    color: var(--error);
+  }
+  .nr .lg-sel {
+    width: auto;
+    min-width: 180px;
+  }
+
+  .nr .veh {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+  .nr .veh button {
+    background: var(--bg);
+    border: 1px solid var(--border);
+    color: var(--text);
+    border-radius: var(--radius);
+    padding: 7px 12px;
+    font-size: 0.85rem;
+    cursor: pointer;
+    text-align: left;
+  }
+  .nr .veh button small {
+    display: block;
+    color: var(--text-muted);
+    font-size: 0.75rem;
+  }
+  .nr .veh button.on {
+    border-color: var(--accent);
+    background: var(--surface-2);
+  }
+  .nr .veh button.no {
+    opacity: 0.5;
+  }
+
+  .nr .precio-caja {
+    margin-top: 14px;
+    padding: 14px;
+    border: 1px dashed var(--border);
+    border-radius: var(--radius);
+    min-height: 48px;
+  }
+  .nr .precio-caja .grande {
+    font-size: 1.6rem;
+    font-weight: 600;
+  }
+  .nr .precio-caja s {
+    color: var(--text-muted);
+    margin-right: 8px;
+  }
+
+  .nr .opciones {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 10px;
+  }
+  .nr .opcion {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    padding: 12px;
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    cursor: pointer;
+    font-size: 0.85rem;
+    position: relative;
+  }
+  .nr .opcion input {
+    position: absolute;
+    opacity: 0;
+    pointer-events: none;
+  }
+  .nr .opcion span {
+    color: var(--text-muted);
+    font-size: 0.8rem;
+  }
+  .nr .opcion.on {
+    border-color: var(--accent);
+    background: var(--surface-2);
+  }
+  .nr .opcion.off {
+    opacity: 0.45;
+    cursor: not-allowed;
+  }
+
+  .nr .cl-elegido {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 12px;
+  }
+  .nr .r-lista {
+    margin: 0 0 12px;
+    display: grid;
+    gap: 8px;
+    font-size: 0.88rem;
+  }
+  .nr .r-lista div {
+    display: flex;
+    justify-content: space-between;
+    gap: 12px;
+  }
+  .nr .r-lista dt {
+    color: var(--text-muted);
+  }
+  .nr .r-lista dd {
+    margin: 0;
+    text-align: right;
+  }
+  .nr .r-total {
+    display: flex;
+    justify-content: space-between;
+    align-items: baseline;
+    border-top: 1px solid var(--border);
+    padding-top: 12px;
+    margin-bottom: 12px;
+  }
+  .nr .r-total strong {
+    font-size: 1.4rem;
+  }
+  .nr .r-faltan {
+    margin: 0 0 12px;
+    padding-left: 18px;
+    color: var(--text-muted);
+    font-size: 0.82rem;
+  }
+
+  .nr .hecho-url {
+    display: flex;
+    gap: 8px;
+    margin: 12px 0;
+  }
+  .nr .hecho-acc {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    margin-top: 12px;
+  }
+  .nr .mt-lista {
+    display: grid;
+    gap: 14px;
+  }
+  .nr .mt-tramo {
+    border: 1px solid var(--border);
+    border-radius: var(--radius-lg);
+    padding: 14px;
+    background: var(--surface-2, var(--bg));
+  }
+  .nr .mt-cab {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    margin-bottom: 10px;
+  }
+  .nr .mt-precio {
+    margin-top: 10px;
+    font-size: 0.88rem;
+  }
+  .nr .as-lista {
+    display: grid;
+    gap: 10px;
+    margin-top: 12px;
+  }
+  .nr .as-fila {
+    display: grid;
+    grid-template-columns: minmax(120px, 1fr) 1.2fr 1.2fr;
+    gap: 10px;
+    align-items: center;
+  }
+  .nr .as-hecho {
+    margin-top: 12px;
+    display: grid;
+    gap: 6px;
+  }
+  @media (max-width: 640px) {
+    .nr .as-fila {
+      grid-template-columns: 1fr;
+    }
+  }
+  @media (max-width: 900px) {
+    .nr-grid {
+      grid-template-columns: 1fr;
+    }
+    .nr-resumen {
+      position: static;
+      max-height: none;
+      overflow: visible;
+    }
+    .nr .opciones {
+      grid-template-columns: 1fr;
+    }
+  }
+  @media (max-width: 640px) {
+    .nr .rejilla {
+      grid-template-columns: 1fr;
+    }
+  }
+</style>
+
+<script>
+  import { API_URL } from "../lib/api";
+  import {
+    $,
+    num,
+    catalogo,
+    cargarCatalogo,
+    iniciarLugar,
+    zonaNombre,
+    limitarPax,
+    cantidadVeh,
+    vehiculoParaPax,
+    pintarBotonesVeh,
+    iniciarExtras,
+    textoSillas,
+    textoBebidas,
+    TARIFAS,
+    type ControlExtras,
+    type Extras,
+    type Lugar,
+    type Veh,
+    type Zona,
+  } from "../lib/traslado";
+
+  // ── Tipos ──────────────────────────────────────────────────────────────
+  type Cot = {
+    monto: number;
+    monto_lista: number;
+    monto_usd: number;
+    moneda: string;
+    cupon: {
+      aplicado: boolean;
+      motivo: string | null;
+      descuento_pct: number | null;
+    } | null;
+  };
+  type TramoUI = {
+    el: HTMLElement;
+    o: Lugar;
+    d: Lugar;
+    veh: string;
+    vehAuto: boolean;
+    man: boolean;
+    ext: ControlExtras;
+    cot: { monto: number; monto_lista: number } | null;
+  };
+  // ── Utilidades ─────────────────────────────────────────────────────────
+  const fmt = (n: number, mon: string) =>
+    `${n.toLocaleString("es-MX", { minimumFractionDigits: 0, maximumFractionDigits: 2 })} ${mon}`;
+  const opts = { credentials: "include" as const };
+  const json = { "Content-Type": "application/json" };
+  async function api(ruta: string, init?: RequestInit) {
+    const res = await fetch(`${API_URL}${ruta}`, { ...opts, ...init }).catch(
+      () => null,
+    );
+    if (res && res.status === 401) {
+      window.location.href = "/login";
+      throw new Error("401");
+    }
+    const data = res ? await res.json().catch(() => ({})) : {};
+    return { ok: !!res && res.ok, status: res?.status ?? 0, data };
+  }
+
+  // ── Estado ─────────────────────────────────────────────────────────────
+  let zonas: Zona[] = [];
+  let vehiculos: Veh[] = [];
+  let cfg: { umbral_usd: number; sugerido_pct: number } | null = null;
+  let puedeCobrar = true;
+
+  const S = {
+    cliente: null as null | {
+      id: number;
+      nombre: string;
+      email: string | null;
+      telefono: string | null;
+    },
+    tipo: "one_way" as "one_way" | "round_trip" | "multi",
+    o: {
+      texto: "",
+      zona_id: null,
+      ancla_id: null,
+      tipo: null,
+      auto: true,
+    } as Lugar,
+    d: {
+      texto: "",
+      zona_id: null,
+      ancla_id: null,
+      tipo: null,
+      auto: true,
+    } as Lugar,
+    veh: "" as string,
+    vehAuto: true,
+    cupon: "",
+    cot: null as Cot | null,
+    cotEstado: "idle" as "idle" | "cargando" | "ok" | "error",
+    cotError: "",
+    cotId: 0,
+    tramos: [] as TramoUI[],
+  };
+  const esAeropuerto = (l: Lugar) =>
+    l.tipo === "airport" || /aeropuerto|airport/i.test(zonaNombre(l.zona_id));
+  const esMulti = () => S.tipo === "multi";
+  const MAX_TRAMOS = 99; // igual que la API
+
+  function avisoZonas() {
+    const el = $("#v-aviso");
+    const msgs: string[] = [];
+    const px = Math.floor(num($<HTMLInputElement>("#v-pax").value));
+    if (esMulti()) {
+      S.tramos.forEach((t, i) => {
+        const px = paxDe(t);
+        const v = vehiculos.find((x) => x.id === t.veh);
+        if (v && px >= 1 && px < 14 && px > v.cap)
+          msgs.push(
+            `Traslado ${i + 1}: ${v.label} lleva máximo ${v.cap} pasajeros; elige otro vehículo.`,
+          );
+        if (!t.man && t.o.zona_id && t.o.zona_id === t.d.zona_id)
+          msgs.push(
+            `Traslado ${i + 1}: origen y destino están en la misma zona; revisa que exista tarifa o usa precio a mano.`,
+          );
+      });
+    } else {
+      const v = vehiculos.find((x) => x.id === S.veh);
+      if (v && px >= 1 && px < 14 && px > v.cap)
+        msgs.push(
+          `${v.label} lleva máximo ${v.cap} pasajeros; elige otro vehículo o sube a 14+ para usar varios.`,
+        );
+      if (S.o.zona_id && S.o.zona_id === S.d.zona_id)
+        msgs.push(
+          "Origen y destino están en la misma zona: revisa que exista tarifa o usa precio manual.",
+        );
+    }
+    el.textContent = msgs.join(" ");
+    el.hidden = !msgs.length;
+  }
+
+  // ── Cliente ────────────────────────────────────────────────────────────
+  function iniciarCliente() {
+    const q = $<HTMLInputElement>("#cl-q");
+    const lista = $<HTMLUListElement>("#cl-lista");
+    let t: number | undefined;
+    q.addEventListener("input", () => {
+      window.clearTimeout(t);
+      t = window.setTimeout(async () => {
+        const txt = q.value.trim();
+        if (txt.length < 2) {
+          lista.hidden = true;
+          return;
+        }
+        const { data } = await api(
+          `/clientes?q=${encodeURIComponent(txt)}&limit=6`,
+        );
+        const filas: any[] = data.clientes ?? [];
+        lista.replaceChildren(
+          ...(filas.length ? filas : [null]).map((c) => {
+            const li = document.createElement("li");
+            if (!c) {
+              li.textContent = "Sin resultados: llena los datos de abajo";
+              li.className = "cab";
+              return li;
+            }
+            li.textContent = c.nombre;
+            const s = document.createElement("small");
+            s.textContent = [c.email, c.telefono].filter(Boolean).join(" · ");
+            li.append(s);
+            li.addEventListener("mousedown", (e) => {
+              e.preventDefault();
+              S.cliente = {
+                id: c.id,
+                nombre: c.nombre,
+                email: c.email,
+                telefono: c.telefono,
+              };
+              q.value = "";
+              lista.hidden = true;
+              pintarCliente();
+            });
+            return li;
+          }),
+        );
+        lista.hidden = false;
+      }, 250);
+    });
+    q.addEventListener("blur", () =>
+      window.setTimeout(() => (lista.hidden = true), 150),
+    );
+    $("#cl-cambiar").addEventListener("click", () => {
+      S.cliente = null;
+      pintarCliente();
+    });
+    for (const id of ["#cl-n", "#cl-e", "#cl-t", "#cl-i"])
+      $(id).addEventListener("input", pintarResumen);
+  }
+  function pintarCliente() {
+    $("#cl-elegido").hidden = !S.cliente;
+    $("#cl-buscar").hidden = !!S.cliente;
+    if (S.cliente) {
+      $("#cl-nombre").textContent = S.cliente.nombre;
+      $("#cl-detalle").textContent =
+        [S.cliente.email, S.cliente.telefono].filter(Boolean).join(" · ") ||
+        "Sin datos de contacto";
+    }
+    pintarResumen();
+  }
+  const nombreCliente = () =>
+    S.cliente?.nombre ?? $<HTMLInputElement>("#cl-n").value.trim();
+
+  // ── Vehículos y pasajeros ──────────────────────────────────────────────
+  const pax = () => limitarPax(num($<HTMLInputElement>("#v-pax").value));
+  // Multi-ruta: cada traslado lleva sus propios pasajeros y paradas.
+  const paxDe = (t: { el: HTMLElement }) =>
+    limitarPax(num($<HTMLInputElement>(".mt-pax", t.el).value));
+  const parDe = (t: { el: HTMLElement }) =>
+    Math.max(
+      0,
+      Math.floor(num($<HTMLInputElement>(".mt-par", t.el).value)) || 0,
+    );
+  // Tarifa, sillas y bebidas del sencillo / redondo (en multi-ruta, cada traslado tiene las suyas)
+  const extras = iniciarExtras($("#v-extras"), () => cambio(true));
+  function actualizarExtras() {
+    extras.actualizar(S.veh, pax());
+    for (const t of S.tramos) t.ext.actualizar(t.veh, paxDe(t));
+  }
+  const resumenExtras = (x: Extras) =>
+    [
+      x.tarifa ? TARIFAS[x.tarifa] : "",
+      textoSillas(x) && `Sillas: ${textoSillas(x)}`,
+      textoBebidas(x) && `Bebidas: ${textoBebidas(x)}`,
+    ]
+      .filter(Boolean)
+      .join(" · ");
+  const cantidadDe = (vehId: string, p = pax()) => cantidadVeh(vehId, p);
+  const cantidad = () => cantidadDe(S.veh);
+  const vehiculoAuto = (p = pax()) => vehiculoParaPax(p);
+  function elegirVehiculoAuto() {
+    if (S.vehAuto) S.veh = vehiculoAuto() ?? S.veh;
+    for (const t of S.tramos)
+      if (t.vehAuto) t.veh = vehiculoAuto(paxDe(t)) ?? t.veh;
+    pintarVehiculosTramos();
+  }
+  function pintarVehiculos() {
+    pintarBotonesVeh(
+      $("#v-veh"),
+      S.veh,
+      (id) => {
+        S.veh = id;
+        S.vehAuto = false;
+        pintarVehiculos();
+        avisoZonas();
+        cambio(true);
+      },
+      pax(),
+    );
+  }
+  function pintarVehiculosTramos() {
+    for (const t of S.tramos)
+      pintarBotonesVeh(
+        $(".mt-veh", t.el),
+        t.veh,
+        (id) => {
+          t.veh = id;
+          t.vehAuto = false;
+          pintarVehiculosTramos();
+          avisoZonas();
+          cambio(true);
+        },
+        paxDe(t),
+      );
+  }
+
+  // ── Cotización (el precio sale del worker de precios) ──────────────────
+  let tCot: number | undefined;
+  const manual = () =>
+    !esMulti() && $<HTMLInputElement>("#p-manual-on").checked;
+  const moneda = () => $<HTMLSelectElement>("#p-moneda").value;
+  function cambio(recotizar: boolean) {
+    actualizarExtras();
+    pintarResumen();
+    if (recotizar) {
+      window.clearTimeout(tCot);
+      tCot = window.setTimeout(cotizar, 450);
+    }
+  }
+  async function cotizar() {
+    if (esMulti()) return cotizarMulti();
+    const id = ++S.cotId;
+    if (manual() || !S.o.zona_id || !S.d.zona_id || !S.veh) {
+      S.cot = null;
+      S.cotEstado = "idle";
+      pintarPrecio();
+      pintarResumen();
+      return;
+    }
+    S.cotEstado = "cargando";
+    pintarPrecio();
+    const { ok, data } = await api("/reservas/cotizar", {
+      method: "POST",
+      headers: json,
+      body: JSON.stringify({
+        tipo_viaje: S.tipo,
+        pax: pax(),
+        moneda: moneda(),
+        cupon: S.cupon || undefined,
+        tramos: [
+          {
+            zona_origen_id: S.o.zona_id,
+            zona_destino_id: S.d.zona_id,
+            vehiculo_id: S.veh,
+            cantidad: cantidad(),
+            ...extras.leer(),
+            fecha: $<HTMLInputElement>("#v-fecha").value || undefined,
+            fecha_regreso:
+              S.tipo === "round_trip"
+                ? $<HTMLInputElement>("#v-fecha-r").value || undefined
+                : undefined,
+            paradas: Math.max(
+              0,
+              Math.floor(num($<HTMLInputElement>("#v-par").value)) || 0,
+            ),
+            paradas_regreso:
+              S.tipo === "round_trip"
+                ? Math.max(
+                    0,
+                    Math.floor(num($<HTMLInputElement>("#v-par-r").value)) || 0,
+                  )
+                : 0,
+            ancla_origen_id: S.o.ancla_id,
+            ancla_destino_id: S.d.ancla_id,
+          },
+        ],
+      }),
+    });
+    if (id !== S.cotId) return; // llegó una respuesta vieja
+    if (ok) {
+      S.cot = data;
+      S.cotEstado = "ok";
+    } else {
+      S.cot = null;
+      S.cotEstado = "error";
+      S.cotError = data.error ?? "No se pudo calcular el precio.";
+    }
+    pintarPrecio();
+    pintarResumen();
+  }
+  function total(): number | null {
+    if (esMulti()) {
+      if (!S.tramos.length) return null;
+      let s = 0;
+      for (const t of S.tramos) {
+        
+        if (t.man) {
+          const n = num($<HTMLInputElement>(".mt-monto", t.el).value);
+          if (!(n >= 0)) return null;
+          s += n;
+        } else if (t.cot) s += t.cot.monto;
+        else return null;
+      }
+      return Math.round(s * 100) / 100;
+    }
+    if (manual()) {
+      const n = num($<HTMLInputElement>("#p-monto").value);
+      return n >= 0 ? n : null;
+    }
+    return S.cot ? S.cot.monto : null;
+  }
+  // Multi-ruta: solo se cotizan los traslados con tarifa; los de precio a mano se suman aparte.
+  async function cotizarMulti() {
+    const id = ++S.cotId;
+    for (const t of S.tramos) t.cot = null;
+    const lista = S.tramos.filter(
+      (t) => !t.man && t.o.zona_id && t.d.zona_id && t.veh,
+    );
+    if (!lista.length) {
+      S.cot = null;
+      S.cotEstado = "idle";
+      pintarPrecio();
+      pintarResumen();
+      return;
+    }
+    S.cotEstado = "cargando";
+    pintarPrecio();
+    const { ok, data } = await api("/reservas/cotizar", {
+      method: "POST",
+      headers: json,
+      body: JSON.stringify({
+        tipo_viaje: "multi",
+        moneda: moneda(),
+        cupon: S.cupon || undefined,
+        tramos: lista.map((t) => ({
+          zona_origen_id: t.o.zona_id,
+          zona_destino_id: t.d.zona_id,
+          vehiculo_id: t.veh,
+          cantidad: cantidadDe(t.veh, paxDe(t)),
+          pax: paxDe(t),
+          ...t.ext.leer(),
+          fecha: $<HTMLInputElement>(".mt-fecha", t.el).value || undefined,
+          paradas: parDe(t),
+          ancla_origen_id: t.o.ancla_id,
+          ancla_destino_id: t.d.ancla_id,
+        })),
+      }),
+    });
+    if (id !== S.cotId) return; // llegó una respuesta vieja
+    if (ok) {
+      S.cot = data;
+      S.cotEstado = "ok";
+      (data.tramos as { monto: number; monto_lista: number }[]).forEach(
+        (x, i) => {
+          lista[i].cot = x;
+        },
+      );
+    } else {
+      S.cot = null;
+      S.cotEstado = "error";
+      S.cotError = data.error ?? "No se pudo calcular el precio.";
+    }
+    pintarPrecio();
+    pintarResumen();
+  }
+  function pintarPrecio() {
+    const caja = $("#p-caja");
+    caja.replaceChildren();
+    const linea = (h: string) => {
+      const d = document.createElement("div");
+      d.innerHTML = h;
+      caja.append(d);
+    };
+    if (esMulti()) {
+      for (const t of S.tramos) {
+        const n = num($<HTMLInputElement>(".mt-monto", t.el).value);
+        $(".mt-precio", t.el).textContent = t.man
+          ? n >= 0
+            ? `Precio a mano: ${fmt(n, moneda())}`
+            : ""
+          : t.cot
+            ? `Tarifa: ${fmt(t.cot.monto, moneda())}`
+            : "";
+      }
+      if (S.cotEstado === "cargando")
+        return linea('<span class="muted">Calculando…</span>');
+      if (S.cotEstado === "error") {
+        const e = document.createElement("span");
+        e.className = "error";
+        e.textContent = `${S.cotError} Puedes poner el precio a mano en ese traslado.`;
+        caja.append(e);
+        return;
+      }
+      const tt = total();
+      if (tt === null)
+        return linea(
+          '<span class="muted">Completa cada traslado (zonas y vehículo) para ver el precio.</span>',
+        );
+      const d = document.createElement("div");
+      const ahorro = S.cot ? S.cot.monto_lista - S.cot.monto : 0;
+      if (ahorro > 0) {
+        const s = document.createElement("s");
+        s.textContent = fmt(tt + ahorro, moneda());
+        d.append(s);
+      }
+      const g = document.createElement("span");
+      g.className = "grande";
+      g.textContent = fmt(tt, moneda());
+      d.append(g);
+      const nota = document.createElement("div");
+      nota.className = "muted";
+      nota.textContent = [
+        `${S.tramos.length} traslados`,
+        S.cot?.cupon
+          ? S.cot.cupon.aplicado
+            ? `Cupón aplicado${S.cot.cupon.descuento_pct ? ` (${S.cot.cupon.descuento_pct}%)` : ""}`
+            : `Cupón sin efecto: ${S.cot.cupon.motivo}`
+          : "",
+      ]
+        .filter(Boolean)
+        .join(" · ");
+      caja.replaceChildren(d, nota);
+      return;
+    }
+    if (manual()) {
+      linea('<span class="muted">Precio manual: escríbelo abajo.</span>');
+      return;
+    }
+    if (S.cotEstado === "cargando")
+      return linea('<span class="muted">Calculando…</span>');
+    if (S.cotEstado === "error") {
+      const e = document.createElement("span");
+      e.className = "error";
+      e.textContent = `${S.cotError} Puedes usar precio manual.`;
+      caja.append(e);
+      return;
+    }
+    if (S.cot) {
+      const c = S.cot;
+      const d = document.createElement("div");
+      if (c.monto_lista > c.monto) {
+        const s = document.createElement("s");
+        s.textContent = fmt(c.monto_lista, c.moneda);
+        d.append(s);
+      }
+      const g = document.createElement("span");
+      g.className = "grande";
+      g.textContent = fmt(c.monto, c.moneda);
+      d.append(g);
+      const nota = document.createElement("div");
+      nota.className = "muted";
+      nota.textContent = [
+        S.tipo === "round_trip" ? "Viaje redondo" : "Sencillo",
+        cantidad() > 1 ? `${cantidad()} vehículos` : "",
+        c.cupon
+          ? c.cupon.aplicado
+            ? `Cupón aplicado${c.cupon.descuento_pct ? ` (${c.cupon.descuento_pct}%)` : ""}`
+            : `Cupón sin efecto: ${c.cupon.motivo}`
+          : "",
+      ]
+        .filter(Boolean)
+        .join(" · ");
+      caja.replaceChildren(d, nota);
+      return;
+    }
+    linea(
+      '<span class="muted">Elige origen, destino y vehículo para calcular el precio.</span>',
+    );
+  }
+
+  // ── Cobro ──────────────────────────────────────────────────────────────
+  const modo = () =>
+    ($("#c-modo input:checked") as HTMLInputElement).value as
+      "enlace" | "efectivo" | "cotizacion";
+  // El efectivo es solo para Premium (igual que en la web); en multi-ruta basta un traslado Economy.
+  const sinEfectivo = () =>
+    (esMulti() ? S.tramos.map((t) => t.ext) : [extras]).some(
+      (e) => e.leer().tarifa === "economy",
+    );
+  const nombreModo = () =>
+    ({
+      enlace: "Enlace de pago",
+      efectivo: sinEfectivo() ? "Terminal / transferencia" : "Efectivo / terminal",
+      cotizacion: "Solo cotización",
+    })[modo()];
+  function pintarEfectivo() {
+    const sin = sinEfectivo();
+    $("#c-ef-t").textContent = sin
+      ? "Terminal / transferencia"
+      : "Efectivo / terminal";
+    $("#c-ef-d").textContent = sin
+      ? "Reserva confirmada. La tarifa Economy no acepta efectivo: se cobra con terminal o transferencia."
+      : "Reserva confirmada. Se cobra al servicio, o registras un anticipo ya recibido.";
+    const met = $<HTMLSelectElement>("#c-metodo");
+    met.querySelector<HTMLOptionElement>('[value="efectivo"]')!.disabled = sin;
+    if (sin && met.value === "efectivo") met.value = "terminal";
+  }
+  function pintarCobro() {
+    document
+      .querySelectorAll<HTMLElement>("#c-modo .opcion")
+      .forEach((o) =>
+        o.classList.toggle(
+          "on",
+          (o.querySelector("input") as HTMLInputElement).checked,
+        ),
+      );
+    const m = modo();
+    $("#c-ant").hidden = m !== "efectivo" || !puedeCobrar;
+    $("#c-campos").hidden = !$<HTMLInputElement>("#c-ya").checked;
+    $("#c-w-equiv").hidden = $<HTMLSelectElement>("#c-mon").value === moneda();
+    const t = total();
+    const reco = $("#c-reco");
+    // Recomendación de anticipo en reservas grandes (equivalente en USD)
+    const usd = esMulti()
+      ? moneda() === "USD"
+        ? t
+        : S.cot && S.tramos.every((x) => !x.man)
+          ? S.cot.monto_usd
+          : null
+      : S.cot && !manual()
+        ? S.cot.monto_usd
+        : moneda() === "USD" && t
+          ? t
+          : null;
+    if (
+      cfg &&
+      m === "efectivo" &&
+      usd &&
+      usd >= cfg.umbral_usd &&
+      !$<HTMLInputElement>("#c-ya").checked &&
+      t
+    ) {
+      const sug = Math.round(t * cfg.sugerido_pct) / 100;
+      reco.textContent = `Reserva grande (≥ ${cfg.umbral_usd} USD): se recomienda un anticipo de ${cfg.sugerido_pct}% (${fmt(sug, moneda())}).`;
+      reco.hidden = false;
+    } else reco.hidden = true;
+    pintarResumen();
+  }
+
+  // ── Resumen y validación ───────────────────────────────────────────────
+  function faltantes(): string[] {
+    const f: string[] = [];
+    if (!S.cliente && nombreCliente().length < 2)
+      f.push("Cliente (busca uno o escribe el nombre)");
+    if (esMulti()) {
+      if (S.tramos.length < 2) f.push("Al menos 2 traslados");
+      let prev = "";
+      let esperando = false;
+      S.tramos.forEach((t, i) => {
+        const p = `Traslado ${i + 1}`;
+        const fecha = $<HTMLInputElement>(".mt-fecha", t.el).value;
+        if (!t.o.texto) f.push(`${p}: origen`);
+        else if (!t.o.zona_id && !t.man) f.push(`${p}: zona de origen`);
+        if (!t.d.texto) f.push(`${p}: destino`);
+        else if (!t.d.zona_id && !t.man) f.push(`${p}: zona de destino`);
+        if (!fecha) f.push(`${p}: fecha`);
+        else if (prev && fecha < prev)
+          f.push(`${p}: fecha anterior al traslado previo`);
+        if (fecha && fecha > prev) prev = fecha;
+        if (!$<HTMLInputElement>(".mt-hora", t.el).value) f.push(`${p}: hora`);
+        if (!t.veh) f.push(`${p}: vehículo`);
+        for (const e of t.ext.errores()) f.push(`${p}: ${e}`);
+        if (t.man) {
+          if (!(num($<HTMLInputElement>(".mt-monto", t.el).value) >= 0))
+            f.push(`${p}: precio a mano`);
+          if ($<HTMLInputElement>(".mt-motivo", t.el).value.trim().length < 2)
+            f.push(`${p}: motivo del precio a mano`);
+        } else if (!t.cot && t.o.zona_id && t.d.zona_id && t.veh) {
+          if (S.cotEstado === "cargando") esperando = true;
+          else f.push(`${p}: precio (usa precio a mano)`);
+        }
+      });
+      if (esperando) f.push("Esperar el precio…");
+      if (modo() !== "cotizacion" && !((total() ?? 0) > 0))
+        f.push("Un precio mayor a 0 para vender");
+      return f;
+    }
+    if (!S.o.texto) f.push("Origen");
+    else if (!S.o.zona_id && !manual()) f.push("Zona de origen");
+    if (!S.d.texto) f.push("Destino");
+    else if (!S.d.zona_id && !manual()) f.push("Zona de destino");
+    if (!$<HTMLInputElement>("#v-fecha").value) f.push("Fecha");
+    if (!$<HTMLInputElement>("#v-hora").value) f.push("Hora");
+    if (
+      S.tipo === "round_trip" &&
+      (!$<HTMLInputElement>("#v-fecha-r").value ||
+        !$<HTMLInputElement>("#v-hora-r").value)
+    )
+      f.push("Fecha y hora de regreso");
+    if (!S.veh) f.push("Vehículo");
+    f.push(...extras.errores());
+    if (manual()) {
+      if (!(num($<HTMLInputElement>("#p-monto").value) >= 0))
+        f.push("Precio manual");
+      if ($<HTMLInputElement>("#p-motivo").value.trim().length < 2)
+        f.push("Motivo del precio manual");
+    } else if (!S.cot && S.o.zona_id && S.d.zona_id && S.veh)
+      f.push(
+        S.cotEstado === "cargando"
+          ? "Esperar el precio…"
+          : "Precio (usa precio manual)",
+      );
+    if (modo() !== "cotizacion" && !((total() ?? 0) > 0))
+      f.push("Un precio mayor a 0 para vender");
+    return f;
+  }
+  function pintarResumen() {
+    pintarEfectivo();
+    const corto = (s: string) => s.split(",")[0] || "…";
+    const filas: [string, string][] = [["Cliente", nombreCliente() || "—"]];
+    if (esMulti()) {
+      S.tramos.forEach((t, i) => {
+        const fe = $<HTMLInputElement>(".mt-fecha", t.el).value;
+        const ho = $<HTMLInputElement>(".mt-hora", t.el).value;
+        filas.push([
+          `Traslado ${i + 1}`,
+          `${corto(t.o.texto)} → ${corto(t.d.texto)}${fe ? " · " + [fe, ho].filter(Boolean).join(" ") : ""} · ${paxDe(t)} pax${parDe(t) ? ` · ${parDe(t)} parada(s)` : ""} · ${resumenExtras(t.ext.leer())}`,
+        ]);
+      });
+    } else {
+      filas.push(
+        [
+          "Ruta",
+          S.o.texto || S.d.texto
+            ? `${corto(S.o.texto)} → ${corto(S.d.texto)}`
+            : "—",
+        ],
+        [
+          "Fecha",
+          [
+            $<HTMLInputElement>("#v-fecha").value,
+            $<HTMLInputElement>("#v-hora").value,
+          ]
+            .filter(Boolean)
+            .join(" ") || "—",
+        ],
+      );
+      if (S.tipo === "round_trip")
+        filas.push([
+          "Regreso",
+          [
+            $<HTMLInputElement>("#v-fecha-r").value,
+            $<HTMLInputElement>("#v-hora-r").value,
+          ]
+            .filter(Boolean)
+            .join(" ") || "—",
+        ]);
+      const v = vehiculos.find((x) => x.id === S.veh);
+      filas.push(
+        ["Pasajeros", String(pax())],
+        [
+          "Vehículo",
+          v ? `${cantidad() > 1 ? cantidad() + " × " : ""}${v.label}` : "—",
+        ],
+        ["Tarifa y extras", resumenExtras(extras.leer())],
+      );
+    }
+    filas.push(["Cobro", nombreModo()]);
+    $("#r-lista").replaceChildren(
+      ...filas.map(([k, val]) => {
+        const d = document.createElement("div");
+        const dt = document.createElement("dt");
+        dt.textContent = k;
+        const dd = document.createElement("dd");
+        dd.textContent = val;
+        d.append(dt, dd);
+        return d;
+      }),
+    );
+    const t = total();
+    $("#r-total").textContent = t === null ? "—" : fmt(t, moneda());
+    const f = [...faltantes(), ...faltantesAsig()];
+    const ul = $("#r-faltan");
+    ul.replaceChildren(
+      ...f.map((x) => {
+        const li = document.createElement("li");
+        li.textContent = x;
+        return li;
+      }),
+    );
+    ul.hidden = !f.length;
+    $("#r-crear").textContent = {
+      enlace: "Crear y generar enlace de pago",
+      efectivo: "Crear reserva confirmada",
+      cotizacion: "Guardar cotización",
+    }[modo()];
+    pintarAsignacion();
+  }
+  // ── Asignación opcional de chofer y unidad ─────────────────────────────
+  type Item = {
+    id: number;
+    nombre: string;
+    placas?: string | null;
+    vehiculo_id?: string | null;
+  };
+  let choferes: Item[] = [];
+  let unidades: Item[] = [];
+  let puedeAsignar = true;
+  const asigSel: Record<string, { ch: string; un: string }> = {};
+  let asigSig = "";
+  const escH = (v: unknown) =>
+    String(v ?? "").replace(
+      /[&<>"']/g,
+      (c) =>
+        ({
+          "&": "&amp;",
+          "<": "&lt;",
+          ">": "&gt;",
+          '"': "&quot;",
+          "'": "&#39;",
+        })[c]!,
+    );
+  type UnidadAsig = {
+    i: number;
+    tramo: "ida" | "regreso";
+    k: number;
+    titulo: string;
+    veh: string;
+  };
+  function unidadesAsig(): UnidadAsig[] {
+    const bloques = esMulti()
+      ? S.tramos.map((t, i) => ({
+          i,
+          veh: t.veh,
+          cant: cantidadDe(t.veh, paxDe(t)),
+          redondo: false,
+          nombre: `Traslado ${i + 1}`,
+        }))
+      : [
+          {
+            i: 0,
+            veh: S.veh,
+            cant: cantidad(),
+            redondo: S.tipo === "round_trip",
+            nombre: "",
+          },
+        ];
+    const mismo = $<HTMLInputElement>("#as-mismo").checked;
+    const out: UnidadAsig[] = [];
+    for (const b of bloques)
+      for (const tramo of (b.redondo ? ["ida", "regreso"] : ["ida"]) as (
+        "ida" | "regreso"
+      )[]) {
+        if (tramo === "regreso" && mismo) continue;
+        for (let k = 1; k <= b.cant; k++)
+          out.push({
+            i: b.i,
+            tramo,
+            k,
+            veh: b.veh,
+            titulo:
+              [
+                b.nombre,
+                b.redondo ? (tramo === "ida" ? "Ida" : "Regreso") : "",
+                b.cant > 1 ? `vehículo ${k}` : "",
+              ]
+                .filter(Boolean)
+                .join(" · ") || "Vehículo",
+          });
+      }
+    return out;
+  }
+  function pintarAsignacion() {
+    const sec = $("#as-sec");
+    const visible =
+      puedeAsignar && modo() !== "cotizacion" && choferes.length > 0;
+    sec.hidden = !visible;
+    if (!visible) return;
+    $("#as-w-mismo").hidden = S.tipo !== "round_trip";
+    const us = unidadesAsig();
+    const sig = JSON.stringify([
+      us.map((u) => `${u.i}|${u.tramo}|${u.k}|${u.veh}`),
+      $<HTMLInputElement>("#as-mismo").checked,
+    ]);
+    if (sig === asigSig) return; // misma estructura: no se reconstruye (se perdería lo elegido)
+    asigSig = sig;
+    $("#as-lista").innerHTML = us
+      .map((u) => {
+        const key = `${u.i}|${u.tramo}|${u.k}`;
+        const sel = asigSel[key] ?? { ch: "", un: "" };
+        const ordenU = [...unidades].sort(
+          (a, b) =>
+            Number(b.vehiculo_id === u.veh) - Number(a.vehiculo_id === u.veh) ||
+            a.nombre.localeCompare(b.nombre, "es"),
+        );
+        return `<div class="as-fila" data-key="${escH(key)}">
+          <strong>${escH(u.titulo)}</strong>
+          <select class="as-ch"><option value="">— Chofer —</option>${choferes
+            .map(
+              (c) =>
+                `<option value="${c.id}" ${String(c.id) === sel.ch ? "selected" : ""}>${escH(c.nombre)}</option>`,
+            )
+            .join("")}</select>
+          <select class="as-un"><option value="">— Unidad —</option>${ordenU
+            .map(
+              (x) =>
+                `<option value="${x.id}" ${String(x.id) === sel.un ? "selected" : ""}>${escH(x.nombre)}${x.placas ? ` (${escH(x.placas)})` : ""}${x.vehiculo_id && x.vehiculo_id !== u.veh ? " · otra categoría" : ""}</option>`,
+            )
+            .join("")}</select>
+        </div>`;
+      })
+      .join("");
+  }
+  function faltantesAsig(): string[] {
+    if ($("#as-sec").hidden) return [];
+    return unidadesAsig()
+      .filter((u) => {
+        const s = asigSel[`${u.i}|${u.tramo}|${u.k}`];
+        return s && s.un && !s.ch;
+      })
+      .map((u) => `Asignación (${u.titulo}): falta el chofer`);
+  }
+  function recogerAsignaciones() {
+    const out: {
+      i: number;
+      tramo: "ida" | "regreso";
+      chofer: number;
+      unidad: number | null;
+      titulo: string;
+    }[] = [];
+    if ($("#as-sec").hidden) return out;
+    const mismo =
+      $<HTMLInputElement>("#as-mismo").checked && S.tipo === "round_trip";
+    for (const u of unidadesAsig()) {
+      const s = asigSel[`${u.i}|${u.tramo}|${u.k}`];
+      if (!s?.ch) continue;
+      const base = {
+        i: u.i,
+        chofer: Number(s.ch),
+        unidad: s.un ? Number(s.un) : null,
+        titulo: u.titulo,
+      };
+      out.push({ ...base, tramo: u.tramo });
+      if (u.tramo === "ida" && mismo)
+        out.push({
+          ...base,
+          tramo: "regreso",
+          titulo: `${u.titulo} · regreso`,
+        });
+    }
+    return out;
+  }
+  type PendAsig = {
+    reservaId: number;
+    tramo: string;
+    chofer: number;
+    unidad: number | null;
+    titulo: string;
+    texto: string;
+    aviso: boolean;
+  };
+  // Una por una (no en paralelo): la API cuenta cuántos vehículos lleva cada tramo.
+  async function asignarCreada(r: any) {
+    const hechas: string[] = [];
+    const pend: PendAsig[] = [];
+    for (const a of recogerAsignaciones()) {
+      const reservaId = r.ids?.[a.i];
+      if (!reservaId) continue;
+      const res = await api(`/reservas/${reservaId}/asignaciones`, {
+        method: "POST",
+        headers: json,
+        body: JSON.stringify({
+          tramo: a.tramo,
+          chofer_id: a.chofer,
+          unidad_id: a.unidad,
+        }),
+      });
+      if (res.ok) hechas.push(a.titulo);
+      else
+        pend.push({
+          reservaId,
+          tramo: a.tramo,
+          chofer: a.chofer,
+          unidad: a.unidad,
+          titulo: a.titulo,
+          aviso: res.status === 409,
+          texto:
+            res.status === 409
+              ? (res.data.avisos ?? []).join(" ")
+              : (res.data.error ?? "No se pudo asignar"),
+        });
+    }
+    return { hechas, pend };
+  }
+  // ── Crear ──────────────────────────────────────────────────────────────
+  async function crear() {
+    const err = $("#r-error");
+    err.hidden = true;
+    const f = [...faltantes(), ...faltantesAsig()];
+    if (f.length) {
+      err.textContent = `Falta: ${f.join(", ")}.`;
+      err.hidden = false;
+      return;
+    }
+
+    const m = modo();
+    const mon = moneda();
+    const redondo = S.tipo === "round_trip";
+    const tramo: Record<string, unknown> = {
+      origen: S.o.texto,
+      destino: S.d.texto,
+      zona_origen_id: S.o.zona_id,
+      zona_destino_id: S.d.zona_id,
+      fecha: $<HTMLInputElement>("#v-fecha").value,
+      hora: $<HTMLInputElement>("#v-hora").value,
+      vuelo: $<HTMLInputElement>("#v-vuelo").value.trim() || undefined,
+      vehiculo_id: S.veh,
+      cantidad: cantidad(),
+      ...extras.leer(),
+      monto: total() ?? 0,
+      paradas: Math.max(
+        0,
+        Math.floor(num($<HTMLInputElement>("#v-par").value)) || 0,
+      ),
+    };
+    if (redondo)
+      Object.assign(tramo, {
+        fecha_regreso: $<HTMLInputElement>("#v-fecha-r").value,
+        hora_regreso: $<HTMLInputElement>("#v-hora-r").value,
+        vuelo_regreso:
+          $<HTMLInputElement>("#v-vuelo-r").value.trim() || undefined,
+        paradas_regreso: Math.max(
+          0,
+          Math.floor(num($<HTMLInputElement>("#v-par-r").value)) || 0,
+        ),
+      });
+    const cuerpo: Record<string, unknown> = {
+      tipo_viaje: S.tipo,
+      pasajeros: pax(),
+      moneda: mon,
+      tramos: esMulti() ? tramosMulti() : [tramo],
+      cupon: !manual() && S.cupon ? S.cupon : undefined,
+      notas: $<HTMLTextAreaElement>("#n-notas").value.trim() || undefined,
+      precio: {
+        manual: manual(),
+        motivo: manual()
+          ? $<HTMLInputElement>("#p-motivo").value.trim()
+          : undefined,
+      },
+      cobro: {
+        modo: m === "efectivo" && sinEfectivo() ? "terminal" : m,
+      } as Record<string, unknown>,
+    };
+    if (S.cliente) cuerpo.cliente_id = S.cliente.id;
+    else
+      Object.assign(cuerpo, {
+        nombre: $<HTMLInputElement>("#cl-n").value.trim(),
+        email: $<HTMLInputElement>("#cl-e").value.trim(),
+        telefono: $<HTMLInputElement>("#cl-t").value.trim(),
+        idioma: $<HTMLSelectElement>("#cl-i").value,
+      });
+    if (m === "efectivo" && $<HTMLInputElement>("#c-ya").checked) {
+      const rec = num($<HTMLInputElement>("#c-recibido").value);
+      if (!(rec > 0)) {
+        err.textContent = "Escribe el monto recibido.";
+        err.hidden = false;
+        return;
+      }
+      const monR = $<HTMLSelectElement>("#c-mon").value;
+      const pi: Record<string, unknown> = {
+        metodo: $<HTMLSelectElement>("#c-metodo").value,
+        monto_recibido: rec,
+        moneda_recibida: monR,
+        referencia: $<HTMLInputElement>("#c-ref").value.trim() || undefined,
+        nota: $<HTMLInputElement>("#c-nota").value.trim() || undefined,
+      };
+      if (monR !== mon) {
+        const eq = num($<HTMLInputElement>("#c-equiv").value);
+        if (!(eq > 0)) {
+          err.textContent =
+            "Indica a cuánto equivale el pago en la moneda de la reserva.";
+          err.hidden = false;
+          return;
+        }
+        pi.monto = eq;
+      }
+      (cuerpo.cobro as Record<string, unknown>).pago_inicial = pi;
+    }
+
+    const btn = $<HTMLButtonElement>("#r-crear");
+    btn.disabled = true;
+    btn.textContent = "Creando…";
+    const { ok, data } = await api("/reservas/nueva", {
+      method: "POST",
+      headers: json,
+      body: JSON.stringify(cuerpo),
+    });
+    if (!ok) {
+      err.textContent = data.error ?? "No se pudo crear la reserva.";
+      err.hidden = false;
+      btn.disabled = false;
+      pintarResumen();
+      return;
+    }
+    const asig = await asignarCreada(data);
+    // Enlace de pago: se intenta generar aquí; si no se puede, el detalle de la reserva lo ofrece.
+    let url = "";
+    if (m === "enlace") {
+      const r = await api(`/reservas/${data.id}/pagos/enlace`, {
+        method: "POST",
+        headers: json,
+        body: JSON.stringify({ monto: data.total }),
+      });
+      const d = r.data as any;
+      url = r.ok ? String(d.url ?? d.enlace?.url ?? d.pago?.url ?? "") : "";
+      if (!url && !asig.pend.length) {
+        window.location.href = `/reservas/${data.id}?enlace=1`;
+        return;
+      }
+    }
+    pantallaHecha(data, url, asig);
+  }
+
+  function pantallaHecha(
+    r: any,
+    url: string,
+    asig?: { hechas: string[]; pend: PendAsig[] },
+  ) {
+    $("#nr-grid").hidden = true;
+    const caja = $("#nr-hecho");
+    caja.hidden = false;
+    caja.replaceChildren();
+    const h = document.createElement("h2");
+    h.textContent = `Reserva ${r.codigo} creada`;
+    caja.append(h);
+    const p = document.createElement("p");
+    p.textContent = `${fmt(r.total, r.moneda)} · ${{ enlace: "Esperando el pago del enlace", efectivo: "Confirmada", terminal: "Confirmada", cotizacion: "Cotización pendiente" }[r.modo as string] ?? ""}${r.saldo > 0 && r.modo === "efectivo" ? ` · Saldo ${fmt(r.saldo, r.moneda)}` : ""}`;
+    caja.append(p);
+    if (asig && (asig.hechas.length || asig.pend.length)) {
+      const bloque = document.createElement("div");
+      bloque.className = "as-hecho";
+      if (asig.hechas.length) {
+        const l = document.createElement("p");
+        l.textContent = `✓ Asignado: ${asig.hechas.join(", ")}`;
+        bloque.append(l);
+      }
+      for (const pd of asig.pend) {
+        const l = document.createElement("p");
+        l.className = pd.aviso ? "aviso" : "error";
+        l.textContent = `${pd.titulo}: ${pd.texto}`;
+        if (pd.aviso) {
+          const b = document.createElement("button");
+          b.type = "button";
+          b.className = "boton-sec";
+          b.style.marginLeft = "8px";
+          b.textContent = "Asignar de todas formas";
+          b.addEventListener("click", async () => {
+            b.disabled = true;
+            const res = await api(`/reservas/${pd.reservaId}/asignaciones`, {
+              method: "POST",
+              headers: json,
+              body: JSON.stringify({
+                tramo: pd.tramo,
+                chofer_id: pd.chofer,
+                unidad_id: pd.unidad,
+                forzar: true,
+              }),
+            });
+            l.className = res.ok ? "" : "error";
+            l.textContent = res.ok
+              ? `✓ Asignado: ${pd.titulo}`
+              : `${pd.titulo}: ${res.data.error ?? "No se pudo asignar"}`;
+          });
+          l.append(b);
+        }
+        bloque.append(l);
+      }
+      caja.append(bloque);
+    }
+    if (url) {
+      const fila = document.createElement("div");
+      fila.className = "hecho-url";
+      const inp = document.createElement("input");
+      inp.readOnly = true;
+      inp.value = url;
+      const cp = document.createElement("button");
+      cp.type = "button";
+      cp.className = "boton-sec";
+      cp.textContent = "Copiar";
+      cp.addEventListener("click", async () => {
+        await navigator.clipboard.writeText(url).catch(() => null);
+        cp.textContent = "Copiado";
+      });
+      fila.append(inp, cp);
+      caja.append(fila);
+      const acc = document.createElement("div");
+      acc.className = "hecho-acc";
+      const tel = (
+        S.cliente?.telefono ?? $<HTMLInputElement>("#cl-t").value
+      ).replace(/\D/g, "");
+      const txt = `Hola ${nombreCliente()}, aquí está tu enlace para pagar tu traslado ${r.codigo}: ${url}`;
+      const wa = document.createElement("a");
+      wa.className = "boton-sec";
+      wa.target = "_blank";
+      wa.rel = "noopener";
+      wa.href = `https://wa.me/${tel}?text=${encodeURIComponent(txt)}`;
+      wa.textContent = "WhatsApp";
+      acc.append(wa);
+      caja.append(acc);
+    }
+    const acc2 = document.createElement("div");
+    acc2.className = "hecho-acc";
+    const ver = document.createElement("a");
+    ver.className = "boton-sec";
+    ver.href = `/reservas/${r.id}`;
+    ver.textContent = "Ver reserva";
+    const otra = document.createElement("a");
+    otra.className = "boton-sec";
+    otra.href = "/reservas/nueva";
+    otra.textContent = "Crear otra";
+    acc2.append(ver, otra);
+    caja.append(acc2);
+  }
+  // ── Multi-ruta: lista de traslados ─────────────────────────────────────
+  const lugarVacio = (): Lugar => ({
+    texto: "",
+    zona_id: null,
+    ancla_id: null,
+    tipo: null,
+    auto: true,
+  });
+  let uidT = 0;
+
+  function mostrarCampos() {
+    const m = esMulti();
+    $("#v-sencillo").hidden = m;
+    $("#v-multi").hidden = !m;
+    $("#v-extras").hidden = m; // en multi van por traslado
+    ($("#v-veh").closest(".campo") as HTMLElement).hidden = m; // en multi el vehículo se elige por traslado
+    ($("#v-pax").closest(".campo") as HTMLElement).hidden = m; // en multi los pasajeros van por traslado
+    ($("#p-manual-on").closest("label") as HTMLElement).hidden = m;
+    $("#p-manual").hidden = m ? true : !manual();
+    const aero = esAeropuerto(S.o) || esAeropuerto(S.d);
+    $("#w-regreso").hidden = S.tipo !== "round_trip";
+    $("#w-vuelo").hidden = !aero;
+    $("#w-vuelo-r").hidden = !aero;
+    for (const t of S.tramos)
+      $(".mt-w-vuelo", t.el).hidden = !(esAeropuerto(t.o) || esAeropuerto(t.d));
+    $("#mt-cuenta").textContent =
+      `${S.tramos.length} de ${MAX_TRAMOS} traslados`;
+    $<HTMLButtonElement>("#mt-add").disabled = S.tramos.length >= MAX_TRAMOS;
+    $<HTMLButtonElement>("#mt-ret").disabled =
+      S.tramos.length >= MAX_TRAMOS || !S.tramos.length;
+  }
+  function ajustarMinFechas() {
+    // cada traslado no puede ser antes del anterior
+    let prev = new Date().toLocaleDateString("en-CA");
+    for (const t of S.tramos) {
+      const f = $<HTMLInputElement>(".mt-fecha", t.el);
+      f.min = prev;
+      if (f.value && f.value > prev) prev = f.value;
+    }
+  }
+  function renumerar() {
+    S.tramos.forEach((t, i) => {
+      $(".mt-tit", t.el).textContent = `Traslado ${i + 1}`;
+      $(".mt-quitar", t.el).hidden = S.tramos.length <= 2;
+    });
+    ajustarMinFechas();
+    mostrarCampos();
+  }
+  function tramosMulti() {
+    return S.tramos.map((t) => ({
+      origen: t.o.texto,
+      destino: t.d.texto,
+      zona_origen_id: t.o.zona_id,
+      zona_destino_id: t.d.zona_id,
+      fecha: $<HTMLInputElement>(".mt-fecha", t.el).value,
+      hora: $<HTMLInputElement>(".mt-hora", t.el).value,
+      vuelo: $<HTMLInputElement>(".mt-vuelo", t.el).value.trim() || undefined,
+      vehiculo_id: t.veh,
+      cantidad: cantidadDe(t.veh, paxDe(t)),
+      pasajeros: paxDe(t),
+      ...t.ext.leer(),
+      paradas: parDe(t),
+      notas: $<HTMLInputElement>(".mt-nota", t.el).value.trim() || undefined,
+      monto: t.man
+        ? num($<HTMLInputElement>(".mt-monto", t.el).value)
+        : (t.cot?.monto ?? 0),
+      ...(t.man
+        ? {
+            manual: true,
+            motivo: $<HTMLInputElement>(".mt-motivo", t.el).value.trim(),
+          }
+        : {}),
+    }));
+  }
+
+  // regreso = true: copia el último traslado invertido (destino → origen). Si no, el origen es el destino del anterior.
+  function agregarTramo(regreso = false) {
+    if (S.tramos.length >= MAX_TRAMOS) return;
+    const prev = S.tramos[S.tramos.length - 1];
+    const el = (
+      $<HTMLTemplateElement>("#tpl-tramo").content
+        .firstElementChild as HTMLElement
+    ).cloneNode(true) as HTMLElement;
+    const n = ++uidT;
+    $<HTMLInputElement>(".mt-pax", el).value = prev
+      ? $<HTMLInputElement>(".mt-pax", prev.el).value
+      : $<HTMLInputElement>("#v-pax").value;
+    const t: TramoUI = {
+      el,
+      o: lugarVacio(),
+      d: lugarVacio(),
+      veh: vehiculoAuto(paxDe({ el })) ?? "",
+      vehAuto: true,
+      man: false,
+      // Un traslado nuevo hereda la tarifa y las sillas del anterior; las bebidas se eligen en cada uno.
+      ext: iniciarExtras(
+        $(".mt-extras", el),
+        () => cambio(true),
+        prev
+          ? {
+              ...prev.ext.leer(),
+              bebidas_agua: 0,
+              bebidas_refresco: 0,
+              bebidas_cerveza: 0,
+            }
+          : extras.leer(),
+      ),
+      cot: null,
+    };
+    const ctl = {} as Record<"o" | "d", { poner(l: Lugar): void }>;
+    el.querySelectorAll<HTMLElement>("[data-lugar]").forEach((r) => {
+      const rol = r.dataset.lugar as "o" | "d";
+      const inp = $<HTMLInputElement>(".lg-input", r);
+      inp.id = `lg-t${n}-${rol}`;
+      $(".lg-et", r).setAttribute("for", inp.id);
+      ctl[rol] = iniciarLugar(
+        r,
+        rol,
+        () => t[rol],
+        () => {
+          avisoZonas();
+          mostrarCampos();
+          cambio(true);
+        },
+      );
+    });
+    $("#mt-lista").append(el);
+    S.tramos.push(t);
+
+    if (prev) {
+      ctl.o.poner(regreso ? { ...prev.d } : { ...prev.d });
+      if (regreso) {
+        ctl.d.poner({ ...prev.o });
+        t.veh = prev.veh;
+        t.vehAuto = prev.vehAuto;
+      }
+      $<HTMLInputElement>(".mt-fecha", el).value = $<HTMLInputElement>(
+        ".mt-fecha",
+        prev.el,
+      ).value;
+    }
+
+    // Precio a mano de este traslado
+    const sel = $<HTMLSelectElement>(".mt-mot-sel", el);
+    const motivo = $<HTMLInputElement>(".mt-motivo", el);
+    $<HTMLInputElement>(".mt-man-on", el).addEventListener("change", (e) => {
+      t.man = (e.target as HTMLInputElement).checked;
+      $(".mt-man", el).hidden = !t.man;
+      if (t.man) {
+        if (t.cot)
+          $<HTMLInputElement>(".mt-monto", el).value = String(t.cot.monto);
+        if (
+          !sel.value &&
+          ((t.o.texto && !t.o.zona_id) || (t.d.texto && !t.d.zona_id))
+        ) {
+          sel.selectedIndex = 1; // "Zona sin tarifa (fuera de los polígonos)"
+          sel.dispatchEvent(new Event("change"));
+        }
+      }
+      avisoZonas();
+      cambio(true);
+    });
+    sel.addEventListener("change", () => {
+      const otro = sel.value === "__otro";
+      motivo.hidden = !otro;
+      motivo.value = otro ? "" : sel.value;
+      if (otro) motivo.focus();
+      pintarResumen();
+    });
+    $(".mt-quitar", el).addEventListener("click", () => {
+      if (S.tramos.length <= 2) return;
+      S.tramos.splice(S.tramos.indexOf(t), 1);
+      el.remove();
+      renumerar();
+      avisoZonas();
+      cambio(true);
+    });
+    el.addEventListener("input", (e) => {
+      const x = e.target as HTMLElement;
+      if (x.matches(".mt-fecha")) {
+        ajustarMinFechas();
+        cambio(true); // hay fechas con recargo
+      } else if (x.matches(".mt-hora, .mt-vuelo, .mt-motivo")) {
+        pintarResumen();
+      } else if (x.matches(".mt-monto")) {
+        pintarPrecio();
+        pintarCobro();
+      } else if (x.matches(".mt-pax")) {
+        if (t.vehAuto) t.veh = vehiculoAuto(paxDe(t)) ?? t.veh;
+        pintarVehiculosTramos();
+        avisoZonas();
+        cambio(true);
+      } else if (x.matches(".mt-par")) {
+        cambio(true);
+      } else if (x.matches(".mt-nota")) {
+        pintarResumen();
+      }
+    });
+
+    renumerar();
+    pintarVehiculosTramos();
+    avisoZonas();
+    cambio(true);
+  }
+  // ── Arranque ───────────────────────────────────────────────────────────
+  async function iniciar(ev: Event) {
+    const u = (ev as CustomEvent).detail?.usuario;
+    if (Array.isArray(u?.permisos))
+      puedeCobrar =
+        u.permisos.includes("pagos.registrar") || u.permisos.includes("*");
+    if (Array.isArray(u?.permisos))
+      puedeAsignar =
+        u.permisos.includes("reservas.editar") || u.permisos.includes("*");
+    const msg = $("#nr-msg");
+    const [okCat, cf, chs, uns] = await Promise.all([
+      cargarCatalogo(),
+      api("/pagos/config"),
+      api("/operacion/choferes"),
+      api("/operacion/unidades"),
+    ]).catch(() => [false] as any[]);
+    if (!okCat) {
+      msg.textContent = "No se pudieron cargar los catálogos.";
+      return;
+    }
+    zonas = catalogo.zonas;
+    vehiculos = catalogo.vehiculos;
+    cfg = cf?.ok ? cf.data : null;
+    choferes = chs?.ok ? chs.data.items : [];
+    unidades = uns?.ok ? uns.data.items : [];
+
+    const hoy = new Date().toLocaleDateString("en-CA");
+    for (const id of ["#v-fecha", "#v-fecha-r"])
+      $<HTMLInputElement>(id).min = hoy;
+    if (!puedeCobrar) {
+      const op = $('#c-modo [data-m="enlace"]');
+      op.classList.add("off");
+      (op.querySelector("input") as HTMLInputElement).disabled = true;
+    }
+    elegirVehiculoAuto();
+    iniciarCliente();
+    iniciarLugar(
+      $('#v-sencillo [data-lugar="o"]'),
+      "o",
+      () => S.o,
+      () => {
+        avisoZonas();
+        cambio(true);
+      },
+    );
+    iniciarLugar(
+      $('#v-sencillo [data-lugar="d"]'),
+      "d",
+      () => S.d,
+      () => {
+        avisoZonas();
+        cambio(true);
+      },
+    );
+    pintarVehiculos();
+    pintarPrecio();
+    pintarCobro();
+    if (!catalogo.geo) {
+      $("#v-aviso").textContent =
+        "No se pudo leer el mapa de zonas: las ubicaciones de Google necesitarán zona manual.";
+      $("#v-aviso").hidden = false;
+    }
+
+    // Tipo de viaje
+    $("#v-tipo").addEventListener("click", (e) => {
+      const b = (e.target as HTMLElement).closest(
+        "button[data-v]",
+      ) as HTMLButtonElement | null;
+      if (!b) return;
+      S.tipo = b.dataset.v as "one_way" | "round_trip" | "multi";
+      document
+        .querySelectorAll("#v-tipo button")
+        .forEach((x) => x.classList.toggle("on", x === b));
+      if (esMulti() && !S.tramos.length) {
+        agregarTramo();
+        agregarTramo();
+      }
+      mostrarCampos();
+      cambio(true);
+    });
+    // Cualquier cambio de zona puede mostrar/ocultar el vuelo
+    setInterval(mostrarCampos, 400);
+
+    $<HTMLInputElement>("#v-pax").addEventListener("input", () => {
+      elegirVehiculoAuto();
+      pintarVehiculos();
+      avisoZonas();
+      cambio(true);
+    });
+    for (const id of ["#v-par", "#v-par-r"])
+      $(id).addEventListener("input", () => cambio(true));
+    for (const id of ["#v-fecha", "#v-fecha-r"])
+      $(id).addEventListener("input", () => cambio(true)); // hay fechas con recargo
+    for (const id of ["#v-hora", "#v-hora-r", "#n-notas"])
+      $(id).addEventListener("input", pintarResumen);
+    $("#p-moneda").addEventListener("change", () => {
+      cambio(true);
+      pintarCobro();
+    });
+    $("#p-aplicar").addEventListener("click", () => {
+      S.cupon = $<HTMLInputElement>("#p-cupon").value.trim().toUpperCase();
+      cotizar();
+    });
+    $("#p-cupon").addEventListener("keydown", (e) => {
+      if ((e as KeyboardEvent).key === "Enter") {
+        e.preventDefault();
+        $("#p-aplicar").click();
+      }
+    });
+    $("#p-manual-on").addEventListener("change", () => {
+      $("#p-manual").hidden = !manual();
+      if (manual() && S.cot)
+        $<HTMLInputElement>("#p-monto").value = String(S.cot.monto);
+      cotizar();
+      pintarCobro();
+    });
+    $("#mt-add").addEventListener("click", () => agregarTramo(false));
+    $("#mt-ret").addEventListener("click", () => agregarTramo(true));
+    const motivoSel = $<HTMLSelectElement>("#p-motivo-sel");
+    motivoSel.addEventListener("change", () => {
+      const inp = $<HTMLInputElement>("#p-motivo");
+      const otro = motivoSel.value === "__otro";
+      inp.hidden = !otro;
+      inp.value = otro ? "" : motivoSel.value; // el texto del motivo es lo que se guarda
+      if (otro) inp.focus();
+      pintarCobro();
+    });
+    $("#p-manual-on").addEventListener("change", () => {
+      const sinZona =
+        (S.o.texto && !S.o.zona_id) || (S.d.texto && !S.d.zona_id);
+      if (manual() && sinZona && !motivoSel.value) {
+        motivoSel.selectedIndex = 1; // "Zona sin tarifa (fuera de los polígonos)"
+        motivoSel.dispatchEvent(new Event("change"));
+      }
+    });
+    for (const id of ["#p-monto", "#p-motivo"])
+      $(id).addEventListener("input", () => {
+        pintarCobro();
+      });
+    $("#c-modo").addEventListener("change", pintarCobro);
+    for (const id of ["#c-ya", "#c-mon"])
+      $(id).addEventListener("change", pintarCobro);
+    $("#r-crear").addEventListener("click", crear);
+    $("#as-mismo").addEventListener("change", pintarAsignacion);
+    $("#as-lista").addEventListener("change", (e) => {
+      const el = e.target as HTMLSelectElement;
+      const fila = el.closest(".as-fila") as HTMLElement | null;
+      if (!fila) return;
+      const key = fila.dataset.key!;
+      const cur = asigSel[key] ?? { ch: "", un: "" };
+      if (el.classList.contains("as-ch")) cur.ch = el.value;
+      else cur.un = el.value;
+      asigSel[key] = cur;
+      pintarResumen();
+    });
+    pintarResumen();
+    msg.hidden = true;
+    $("#nr-grid").hidden = false;
+  }
+
+  document.addEventListener("auth-ready", iniciar);
+  // El resumen se queda pegado justo debajo del menú, sin importar su alto (el menú se parte en varias filas)
+  function ajustarResumen() {
+    const nav = document.querySelector(".nav") as HTMLElement | null;
+    const pegado =
+      !!nav && ["sticky", "fixed"].includes(getComputedStyle(nav).position);
+    const arriba = !!nav && nav.offsetHeight < window.innerHeight * 0.5; // si es menú lateral no cuenta
+    const alto =
+      nav && pegado && arriba ? nav.getBoundingClientRect().height : 0;
+    document.documentElement.style.setProperty(
+      "--nr-top",
+      `${Math.round(alto + 16)}px`,
+    );
+  }
+  ajustarResumen();
+  window.addEventListener("resize", ajustarResumen);
+  const navEl = document.querySelector(".nav");
+  if (navEl && "ResizeObserver" in window)
+    new ResizeObserver(ajustarResumen).observe(navEl);
+</script>

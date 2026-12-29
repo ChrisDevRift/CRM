@@ -1,0 +1,201 @@
+---
+// panel/src/pages/cupones/index.astro
+import AppLayout from "../../layouts/AppLayout.astro";
+---
+
+<AppLayout title="Cupones">
+  <div class="barra">
+    <h1>Cupones</h1>
+    <a class="nuevo" href="/cupones/nuevo" data-permiso="cupones.editar"
+      >Nuevo cupón</a
+    >
+  </div>
+
+  <div class="lista">
+    <div class="fila fila--header">
+      <span>Código</span>
+      <span class="fila__num">Descuento</span>
+      <span>Estado</span>
+      <span>Vigencia</span>
+      <span class="fila__num">Usos (total)</span>
+      <span>Reglas</span>
+    </div>
+    <p id="lista-msg" class="muted">Cargando…</p>
+    <div id="lista-filas"></div>
+  </div>
+</AppLayout>
+
+<style>
+  .barra {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    margin-bottom: 24px;
+  }
+
+  .barra h1 {
+    font-size: 1.5rem;
+    font-weight: 600;
+    margin: 0;
+  }
+
+  .nuevo {
+    background: var(--accent);
+    color: var(--on-accent);
+    border-radius: var(--radius);
+    padding: 8px 16px;
+    font-weight: 600;
+    font-size: 0.9rem;
+    text-decoration: none;
+  }
+
+  .nuevo:hover {
+    background: var(--accent-hover);
+  }
+
+  .muted {
+    color: var(--text-muted);
+    font-size: 0.9rem;
+  }
+
+  .lista {
+    overflow-x: auto;
+  }
+
+  .lista :global(.fila) {
+    display: grid;
+    grid-template-columns:
+      minmax(140px, 1fr) 90px 110px minmax(170px, 1.2fr)
+      100px 170px;
+    min-width: 820px;
+    gap: 12px;
+    align-items: center;
+    padding: 12px 4px;
+    border-bottom: 1px solid var(--border);
+    text-decoration: none;
+    color: var(--text);
+    font-size: 0.9rem;
+  }
+
+  .lista :global(a.fila:hover) {
+    background: var(--surface);
+  }
+
+  .lista :global(.fila--header) {
+    color: var(--text-muted);
+    font-size: 0.8rem;
+  }
+
+  .lista :global(.fila__num) {
+    text-align: right;
+  }
+
+  .lista :global(.fila__apagado) {
+    color: var(--text-muted);
+  }
+
+  .lista :global(.fila__estado--activo) {
+    color: var(--accent);
+  }
+
+  .lista :global(.fila span) {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+</style>
+
+<script>
+  import { API_URL } from "../../lib/api";
+
+  const filas = document.querySelector<HTMLDivElement>("#lista-filas")!;
+  const msg = document.querySelector<HTMLParagraphElement>("#lista-msg")!;
+
+  type Cupon = {
+    id: number;
+    codigo: string;
+    descuento_pct: number;
+    activo: number;
+    fecha_inicio: string | null;
+    fecha_fin: string | null;
+    usos_maximos: number | null;
+    usos: number;
+    reglas_muestra: number;
+    reglas_acepta: number;
+  };
+
+  function celda(texto: string, clase = ""): HTMLSpanElement {
+    const s = document.createElement("span");
+    s.textContent = texto;
+    if (clase) s.className = clase;
+    return s;
+  }
+
+  // Cancún es UTC-5 fijo; las fechas del cupón se comparan como AAAA-MM-DD.
+  const hoy = new Date(Date.now() - 5 * 3600 * 1000).toISOString().slice(0, 10);
+
+  function estado(c: Cupon): { texto: string; clase: string } {
+    if (!c.activo) return { texto: "Inactivo", clase: "fila__apagado" };
+    if (c.fecha_fin && hoy > c.fecha_fin)
+      return { texto: "Vencido", clase: "fila__apagado" };
+    if (c.fecha_inicio && hoy < c.fecha_inicio)
+      return { texto: "Programado", clase: "fila__apagado" };
+    if (c.usos_maximos !== null && c.usos >= c.usos_maximos)
+      return { texto: "Agotado", clase: "fila__apagado" };
+    return { texto: "Activo", clase: "fila__estado--activo" };
+  }
+
+  function vigencia(c: Cupon): string {
+    if (c.fecha_inicio && c.fecha_fin)
+      return `${c.fecha_inicio} → ${c.fecha_fin}`;
+    if (c.fecha_inicio) return `Desde ${c.fecha_inicio}`;
+    if (c.fecha_fin) return `Hasta ${c.fecha_fin}`;
+    return "Sin límite";
+  }
+
+  async function cargar() {
+    const res = await fetch(`${API_URL}/cupones`, { credentials: "include" });
+    if (res.status === 401) {
+      window.location.href = "/login";
+      return;
+    }
+    if (!res.ok) {
+      msg.textContent = "No se pudieron cargar los cupones.";
+      return;
+    }
+
+    const { cupones }: { cupones: Cupon[] } = await res.json();
+    if (!cupones.length) {
+      msg.textContent = "Todavía no hay cupones.";
+      return;
+    }
+    msg.hidden = true;
+
+    for (const c of cupones) {
+      const est = estado(c);
+      const a = document.createElement("a");
+      a.className = "fila";
+      a.href = `/cupones/${c.id}`;
+      a.append(
+        celda(c.codigo),
+        celda(`${c.descuento_pct}%`, "fila__num"),
+        celda(est.texto, est.clase),
+        celda(
+          vigencia(c),
+          c.fecha_inicio || c.fecha_fin ? "" : "fila__apagado",
+        ),
+        celda(
+          c.usos_maximos !== null
+            ? `${c.usos} / ${c.usos_maximos}`
+            : String(c.usos),
+          "fila__num",
+        ),
+        celda(`Acepta ${c.reglas_acepta} · Popup ${c.reglas_muestra}`),
+      );
+      filas.append(a);
+    }
+  }
+
+  document.addEventListener("auth-ready", cargar);
+</script>

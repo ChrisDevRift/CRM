@@ -1,0 +1,10 @@
+---
+// panel/src/pages/cupones/[id].astro
+import AppLayout from '../../layouts/AppLayout.astro';
+import CuponForm from '../../components/CuponForm.astro';
+
+const { id } = Astro.params;
+---
+<AppLayout title="Cupón">
+  <CuponForm modo="editar" id={id} />
+</AppLayout>

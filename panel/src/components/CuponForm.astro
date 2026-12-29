@@ -1,0 +1,644 @@
+---
+// panel/src/components/CuponForm.astro
+
+interface Props {
+  modo: "nuevo" | "editar";
+  id?: string;
+}
+const { modo, id = "" } = Astro.props;
+
+const GRUPOS = [
+  {
+    accion: "acepta",
+    titulo: "Dónde se acepta",
+    ayuda:
+      'El cupón solo se podrá canjear en estas páginas (obligatorio). "Todo el sitio" lo vuelve global. "Cualquier página con este lugar" cubre las que lo tengan como origen o destino (ideal para eventos y atracciones). "Ruta exacta" va de origen a destino, tal como la manda la landing.',
+  },
+  {
+    accion: "muestra",
+    titulo: "Dónde aparece el popup",
+    ayuda:
+      "Páginas donde el popup ofrecerá este cupón. Si coinciden varios, gana el más específico (ruta, luego lugar, luego todo el sitio) y solo se muestra donde además se pueda canjear. Déjalo vacío si el cupón se reparte solo por código.",
+  },
+];
+---
+
+<div id="cf-root" data-modo={modo} data-id={id}>
+  <p id="cf-msg" class="muted">
+    Cargando…
+  </p>
+
+  <div id="cf-contenido" hidden>
+    <a class="volver" href="/cupones">
+      ← Cupones
+    </a>
+    <h1 id="cf-titulo">{modo === "nuevo" ? "Nuevo cupón" : "Cupón"}</h1>
+
+    <form id="cf-form" class="form">
+      <h2>Datos</h2>
+      <div class="rejilla">
+        <label class="campo">
+          <span>Código</span>
+          <input
+            name="codigo"
+            maxlength="30"
+            autocapitalize="characters"
+            required
+            disabled={modo === "editar"}
+          />
+        </label>
+        <label class="campo">
+          <span>Descuento (%)</span>
+          <input
+            name="descuento_pct"
+            type="number"
+            min="1"
+            max="100"
+            step="any"
+            required
+          />
+        </label>
+        <label class="campo">
+          <span>Vigente desde (opcional)</span>
+          <input name="fecha_inicio" type="date" />
+        </label>
+        <label class="campo">
+          <span>Vigente hasta (opcional, inclusive)</span>
+          <input name="fecha_fin" type="date" />
+        </label>
+        <label class="campo">
+          <span>Usos máximos (opcional)</span>
+          <input name="usos_maximos" type="number" min="1" step="1" />
+        </label>
+        <label class="campo">
+          <span>Mínimo de traslados (opcional)</span>
+          <input
+            name="min_tramos"
+            type="number"
+            min="2"
+            max="10"
+            step="1"
+            placeholder="Solo reservas con varios traslados"
+          />
+        </label>
+        <label class="campo campo--check">
+          <input name="activo" type="checkbox" checked />
+          <span>Activo</span>
+        </label>
+        <label class="campo campo--ancho">
+          <span>Notas internas</span>
+          <textarea name="notas" rows="2" maxlength="500"></textarea>
+        </label>
+      </div>
+      <p id="cf-usos" class="muted" hidden></p>
+
+      {GRUPOS.map((g) => (
+        <section class="cf-grupo" data-accion={g.accion}>
+          <h2>{g.titulo}</h2>
+          <p class="muted">{g.ayuda}</p>
+          <ul class="cf-lista" data-lista={g.accion}></ul>
+          <div class="cf-add">
+            <select class="cf-tipo" aria-label="Tipo de regla">
+              <option value="todas">Todo el sitio</option>
+              <option value="ancla">Cualquier página con este lugar</option>
+              <option value="ruta">Ruta exacta (origen → destino)</option>
+            </select>
+            <select class="cf-a" aria-label="Lugar" hidden></select>
+            <select class="cf-b" aria-label="Lugar de destino" hidden></select>
+            {g.accion === "acepta" && (
+              <label class="cf-check">
+                <input type="checkbox" class="cf-tambien" checked />
+                Mostrar también el popup ahí
+              </label>
+            )}
+            <button type="button" class="cf-btn-add">
+              Agregar
+            </button>
+          </div>
+        </section>
+      ))}
+
+      <p id="cf-error" class="error" role="alert" hidden></p>
+      <div class="acciones">
+        <button type="submit" id="cf-guardar">
+          {modo === "nuevo" ? "Crear cupón" : "Guardar"}
+        </button>
+        <span id="cf-ok" class="muted"></span>
+      </div>
+    </form>
+  </div>
+</div>
+
+<style>
+  h1 {
+    font-size: 1.5rem;
+    font-weight: 600;
+    margin: 8px 0 24px;
+  }
+
+  h2 {
+    font-size: 0.95rem;
+    font-weight: 600;
+    margin: 0 0 8px;
+  }
+
+  .muted {
+    color: var(--text-muted);
+    font-size: 0.9rem;
+  }
+
+  .volver {
+    font-size: 0.85rem;
+    color: var(--text-muted);
+    text-decoration: none;
+  }
+
+  .volver:hover {
+    color: var(--accent);
+  }
+
+  .form {
+    max-width: 760px;
+  }
+
+  .rejilla {
+    display: grid;
+    grid-template-columns: repeat(2, 1fr);
+    gap: 14px 20px;
+  }
+
+  .campo {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+  }
+
+  .campo--ancho {
+    grid-column: 1 / -1;
+  }
+
+  .campo span {
+    font-size: 0.85rem;
+    color: var(--text-muted);
+  }
+
+  .campo input:not([type="checkbox"]),
+  .campo textarea,
+  .cf-add select {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    color: var(--text);
+    border-radius: var(--radius);
+    padding: 8px 10px;
+    font-family: var(--font-body);
+    font-size: 0.9rem;
+  }
+
+  .campo textarea {
+    resize: vertical;
+  }
+
+  .campo--check {
+    flex-direction: row;
+    align-items: center;
+    align-self: end;
+    gap: 8px;
+    padding-bottom: 8px;
+  }
+
+  .campo--check span {
+    color: var(--text);
+  }
+
+  .cf-grupo {
+    border-top: 1px solid var(--border);
+    margin-top: 28px;
+    padding-top: 20px;
+  }
+
+  .cf-lista {
+    list-style: none;
+    margin: 0 0 12px;
+    padding: 0;
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+
+  /* Los chips los crea el script: sus estilos van con :global, colgados de .cf-lista. */
+  .cf-lista :global(.cf-chip) {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    background: var(--surface-2);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: 5px 6px 5px 10px;
+    font-size: 0.85rem;
+  }
+
+  .cf-lista :global(.cf-chip button) {
+    background: transparent;
+    border: none;
+    color: var(--text-muted);
+    cursor: pointer;
+    font-size: 1rem;
+    line-height: 1;
+    padding: 0 4px;
+  }
+
+  .cf-lista :global(.cf-chip button:hover) {
+    color: var(--error);
+  }
+
+  .cf-lista :global(.cf-vacio) {
+    color: var(--text-muted);
+    font-size: 0.85rem;
+  }
+
+  .cf-add {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+  }
+
+  .cf-add select {
+    max-width: 100%;
+  }
+
+  .cf-check {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 0.85rem;
+    color: var(--text-muted);
+  }
+
+  .cf-btn-add {
+    background: transparent;
+    border: 1px solid var(--border);
+    color: var(--text);
+    border-radius: var(--radius);
+    padding: 7px 14px;
+    font-size: 0.85rem;
+    cursor: pointer;
+  }
+
+  .cf-btn-add:hover {
+    border-color: var(--accent);
+    color: var(--accent);
+  }
+
+  .error {
+    color: var(--error);
+    font-size: 0.9rem;
+    margin-top: 20px;
+  }
+
+  .acciones {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    margin-top: 24px;
+  }
+
+  .acciones button {
+    background: var(--accent);
+    color: var(--on-accent);
+    border: none;
+    border-radius: var(--radius);
+    padding: 10px 22px;
+    font-weight: 600;
+    font-size: 0.9rem;
+    cursor: pointer;
+  }
+
+  .acciones button:hover {
+    background: var(--accent-hover);
+  }
+
+  .acciones button:disabled {
+    opacity: 0.6;
+    cursor: default;
+  }
+
+  @media (max-width: 700px) {
+    .rejilla {
+      grid-template-columns: 1fr;
+    }
+  }
+</style>
+
+<script>
+  import { API_URL } from "../lib/api";
+  import { confirmarGuardado } from "../lib/aviso";
+
+  type Ancla = { id: number; codigo: string; nombre: string; tipo: string };
+  type Regla = {
+    accion: "muestra" | "acepta";
+    tipo: "todas" | "ancla" | "ruta";
+    ancla_a: number | null;
+    ancla_b: number | null;
+  };
+
+  const raiz = document.querySelector<HTMLDivElement>("#cf-root")!;
+  const modo = raiz.dataset.modo;
+  const id = raiz.dataset.id;
+  const form = document.querySelector<HTMLFormElement>("#cf-form")!;
+  const el = (s: string) => document.querySelector<HTMLElement>(s)!;
+  const campo = (n: string) =>
+    form.elements.namedItem(n) as HTMLInputElement | HTMLTextAreaElement;
+  const CAMPOS = [
+    "descuento_pct",
+    "fecha_inicio",
+    "fecha_fin",
+    "usos_maximos",
+    "notas",
+    "min_tramos",
+  ];
+
+  const porId = new Map<number, Ancla>();
+  let anclas: Ancla[] = [];
+  let reglas: Regla[] = [];
+  let inicial: Record<string, string> = {};
+  let activoInicial = true;
+  let reglasInicial = "[]";
+
+  function mostrarError(texto: string) {
+    const e = el("#cf-error");
+    e.textContent = texto;
+    e.hidden = false;
+  }
+
+  function nombreAncla(i: number | null): string {
+    const a = i === null ? undefined : porId.get(i);
+    if (!a) return `#${i}`;
+    return a.nombre.length > 60 ? a.nombre.slice(0, 57) + "…" : a.nombre;
+  }
+
+  function textoRegla(r: Regla): string {
+    if (r.tipo === "todas") return "Todo el sitio";
+    if (r.tipo === "ancla")
+      return `Cualquier página con: ${nombreAncla(r.ancla_a)}`;
+    return `Ruta: ${nombreAncla(r.ancla_a)} → ${nombreAncla(r.ancla_b)}`;
+  }
+
+  const clave = (r: Regla) => `${r.accion}|${r.tipo}|${r.ancla_a}|${r.ancla_b}`;
+
+  function anadir(r: Regla) {
+    if (!reglas.some((x) => clave(x) === clave(r))) reglas.push(r);
+  }
+
+  function render() {
+    for (const accion of ["acepta", "muestra"] as const) {
+      const ul = document.querySelector<HTMLUListElement>(
+        `[data-lista="${accion}"]`,
+      )!;
+      ul.replaceChildren();
+      const propias = reglas.filter((r) => r.accion === accion);
+      if (!propias.length) {
+        const li = document.createElement("li");
+        li.className = "cf-vacio";
+        li.textContent =
+          accion === "acepta"
+            ? "Aún no hay reglas (obligatorio: agrega al menos una)."
+            : "Sin popup: el cupón solo se canjea escribiendo su código.";
+        ul.append(li);
+        continue;
+      }
+      for (const r of propias) {
+        const li = document.createElement("li");
+        li.className = "cf-chip";
+        const t = document.createElement("span");
+        t.textContent = textoRegla(r);
+        const x = document.createElement("button");
+        x.type = "button";
+        x.textContent = "×";
+        x.setAttribute("aria-label", "Quitar regla");
+        x.addEventListener("click", () => {
+          reglas = reglas.filter((y) => y !== r);
+          render();
+        });
+        li.append(t, x);
+        ul.append(li);
+      }
+    }
+  }
+
+  function llenarSelect(sel: HTMLSelectElement) {
+    sel.replaceChildren(new Option("Elige el lugar…", ""));
+    const grupos: [string, Ancla[]][] = [
+      ["Zonas", anclas.filter((a) => a.tipo !== "venue")],
+      ["Lugares y atracciones", anclas.filter((a) => a.tipo === "venue")],
+    ];
+    for (const [titulo, lista] of grupos) {
+      if (!lista.length) continue;
+      const og = document.createElement("optgroup");
+      og.label = titulo;
+      for (const a of lista)
+        og.append(new Option(nombreAncla(a.id), String(a.id)));
+      sel.append(og);
+    }
+  }
+
+  function prepararGrupo(grupo: HTMLElement) {
+    const accion = grupo.dataset.accion as Regla["accion"];
+    const tipo = grupo.querySelector<HTMLSelectElement>(".cf-tipo")!;
+    const a = grupo.querySelector<HTMLSelectElement>(".cf-a")!;
+    const b = grupo.querySelector<HTMLSelectElement>(".cf-b")!;
+    llenarSelect(a);
+    llenarSelect(b);
+    b.options[0].textContent = "Destino…";
+
+    const actualizar = () => {
+      a.hidden = tipo.value === "todas";
+      b.hidden = tipo.value !== "ruta";
+      a.options[0].textContent =
+        tipo.value === "ruta" ? "Origen…" : "Elige el lugar…";
+    };
+    tipo.addEventListener("change", actualizar);
+    actualizar();
+
+    grupo.querySelector(".cf-btn-add")!.addEventListener("click", () => {
+      el("#cf-error").hidden = true;
+      const t = tipo.value as Regla["tipo"];
+      const ancla_a = t === "todas" ? null : parseInt(a.value, 10);
+      const ancla_b = t === "ruta" ? parseInt(b.value, 10) : null;
+      if (t !== "todas" && !Number.isInteger(ancla_a))
+        return mostrarError("Elige el lugar de la regla.");
+      if (t === "ruta" && !Number.isInteger(ancla_b))
+        return mostrarError("Elige el origen y el destino de la ruta.");
+
+      anadir({ accion, tipo: t, ancla_a, ancla_b });
+      const tambien = grupo.querySelector<HTMLInputElement>(".cf-tambien");
+      if (accion === "acepta" && tambien?.checked)
+        anadir({ accion: "muestra", tipo: t, ancla_a, ancla_b });
+
+      a.value = "";
+      b.value = "";
+      render();
+    });
+  }
+
+  async function cargar() {
+    const [ra, rc] = await Promise.all([
+      fetch(`${API_URL}/cupones/anclas`, { credentials: "include" }),
+      modo === "editar"
+        ? fetch(`${API_URL}/cupones/${id}`, { credentials: "include" })
+        : Promise.resolve(null),
+    ]);
+    if (ra.status === 401 || rc?.status === 401) {
+      window.location.href = "/login";
+      return;
+    }
+    if (!ra.ok) {
+      el("#cf-msg").textContent =
+        "No se pudieron cargar los lugares del sitio.";
+      return;
+    }
+    if (rc && !rc.ok) {
+      el("#cf-msg").textContent = "No se encontró el cupón.";
+      return;
+    }
+
+    anclas = (await ra.json()).anclas;
+    for (const a of anclas) porId.set(a.id, a);
+
+    if (rc) {
+      const { cupon, usos, reglas: rs } = await rc.json();
+      el("#cf-titulo").textContent = cupon.codigo;
+      campo("codigo").value = cupon.codigo;
+      campo("descuento_pct").value = String(cupon.descuento_pct);
+      campo("fecha_inicio").value = cupon.fecha_inicio ?? "";
+      campo("fecha_fin").value = cupon.fecha_fin ?? "";
+      campo("usos_maximos").value = cupon.usos_maximos ?? "";
+      campo("min_tramos").value = cupon.min_tramos ?? "";
+      campo("notas").value = cupon.notas ?? "";
+      (campo("activo") as HTMLInputElement).checked = cupon.activo === 1;
+
+      reglas = rs.map((r: Regla) => ({
+        accion: r.accion,
+        tipo: r.tipo,
+        ancla_a: r.ancla_a,
+        ancla_b: r.ancla_b,
+      }));
+      inicial = Object.fromEntries(
+        CAMPOS.map((c) => [c, campo(c).value.trim()]),
+      );
+      activoInicial = cupon.activo === 1;
+      reglasInicial = JSON.stringify(reglas);
+
+      const u = el("#cf-usos");
+      u.textContent = `Usos: ${usos}${cupon.usos_maximos ? ` de ${cupon.usos_maximos}` : ""} (ventas no canceladas con este cupón)`;
+      u.hidden = false;
+    }
+
+    document.querySelectorAll<HTMLElement>(".cf-grupo").forEach(prepararGrupo);
+    render();
+    el("#cf-msg").hidden = true;
+    el("#cf-contenido").hidden = false;
+  }
+
+  document.addEventListener("auth-ready", cargar);
+
+  form.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    el("#cf-error").hidden = true;
+    const ok = el("#cf-ok");
+    ok.textContent = "";
+
+    const descuento = Number(campo("descuento_pct").value);
+    if (!(descuento > 0 && descuento <= 100))
+      return mostrarError("El descuento debe estar entre 1 y 100.");
+    if (!reglas.some((r) => r.accion === "acepta")) {
+      return mostrarError('Agrega al menos una regla en "Dónde se acepta".');
+    }
+    if (
+      campo("min_tramos").value.trim() &&
+      !reglas.some((r) => r.accion === "acepta" && r.tipo === "todas")
+    ) {
+      return mostrarError(
+        'Un cupón con mínimo de traslados necesita la regla "Todo el sitio" en "Dónde se acepta".',
+      );
+    }
+
+    let url = `${API_URL}/cupones`;
+    let metodo = "POST";
+    let cuerpo: Record<string, unknown>;
+
+    if (modo === "nuevo") {
+      const codigo = campo("codigo").value.trim().toUpperCase();
+      if (!/^[A-Z0-9-]{3,30}$/.test(codigo))
+        return mostrarError("Código: de 3 a 30 letras, números o guiones.");
+      cuerpo = {
+        codigo,
+        descuento_pct: descuento,
+        activo: (campo("activo") as HTMLInputElement).checked,
+        fecha_inicio: campo("fecha_inicio").value,
+        fecha_fin: campo("fecha_fin").value,
+        usos_maximos: campo("usos_maximos").value,
+        min_tramos: campo("min_tramos").value,
+        notas: campo("notas").value.trim(),
+        reglas,
+      };
+    } else {
+      // Solo se manda lo que cambió.
+      cuerpo = {};
+      for (const c of CAMPOS)
+        if (campo(c).value.trim() !== inicial[c])
+          cuerpo[c] = campo(c).value.trim();
+      const activo = (campo("activo") as HTMLInputElement).checked;
+      if (activo !== activoInicial) cuerpo.activo = activo;
+      if (JSON.stringify(reglas) !== reglasInicial) cuerpo.reglas = reglas;
+      if (!Object.keys(cuerpo).length) {
+        ok.textContent = "Sin cambios.";
+        return;
+      }
+      url = `${API_URL}/cupones/${id}`;
+      metodo = "PATCH";
+    }
+
+    const boton = el("#cf-guardar") as HTMLButtonElement;
+    boton.disabled = true;
+    const res = await fetch(url, {
+      method: metodo,
+      credentials: "include",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(cuerpo),
+    }).catch(() => null);
+    boton.disabled = false;
+
+    if (res && res.status === 401) {
+      window.location.href = "/login";
+      return;
+    }
+    const data = res ? await res.json().catch(() => ({})) : {};
+    if (!res || !res.ok)
+      return mostrarError(
+        data.error ?? "No se pudo guardar. Intenta de nuevo.",
+      );
+
+    if (modo === "nuevo") {
+      await confirmarGuardado({
+        titulo: "Cupón creado",
+        mensaje: `El cupón ${cuerpo.codigo} se creó correctamente.`,
+        volverHref: "/cupones",
+        volverTexto: "Volver a Cupones",
+        seguirTexto: "Seguir editando",
+        seguirHref: `/cupones/${data.id}`,
+      });
+      return;
+    }
+    for (const c of CAMPOS) inicial[c] = campo(c).value.trim();
+    activoInicial = (campo("activo") as HTMLInputElement).checked;
+    reglasInicial = JSON.stringify(reglas);
+    ok.textContent = "";
+    await confirmarGuardado({
+      mensaje: "Los cambios del cupón se guardaron correctamente.",
+      volverHref: "/cupones",
+      volverTexto: "Volver a Cupones",
+      seguirTexto: "Seguir editando",
+    });
+  });
+</script>

@@ -1,0 +1,10 @@
+---
+// panel/src/pages/usuarios/[id].astro
+import AppLayout from '../../layouts/AppLayout.astro';
+import UsuarioForm from '../../components/UsuarioForm.astro';
+
+const { id } = Astro.params;
+---
+<AppLayout title="Usuario">
+  <UsuarioForm modo="editar" id={id} />
+</AppLayout>

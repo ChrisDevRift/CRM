@@ -1,0 +1,496 @@
+---
+// panel/src/pages/configuracion.astro
+import AppLayout from "../layouts/AppLayout.astro";
+---
+
+<AppLayout title="Configuración">
+  <h1>Configuración</h1>
+  <p class="muted">
+    Ajustes generales del CRM. Cada cambio queda en el historial.
+  </p>
+  <p id="msg" class="muted">Cargando…</p>
+
+  <div id="categorias"></div>
+
+  <section id="integraciones" class="cfg-card" hidden>
+    <h2>Integraciones</h2>
+    <p class="muted">
+      Solo se indica si están configuradas; los valores secretos nunca se
+      muestran.
+    </p>
+    <div class="estado">
+      <span>Worker de pagos (URL)</span><strong id="st-worker"></strong>
+    </div>
+    <div class="estado">
+      <span>Token de servicio del CRM</span><strong id="st-token"></strong>
+    </div>
+    <div class="estado">
+      <span>Resend (correos)</span><strong id="st-resend"></strong>
+    </div>
+    <button type="button" id="probar-worker" class="sec"
+      >Verificar con el worker</button
+    >
+    <div id="probar-res" class="resultado" hidden></div>
+    <button
+      type="button"
+      id="probar-correo"
+      class="sec"
+      data-permiso="config.editar">Enviar correo de prueba</button
+    >
+    <div class="estado">
+      <span>Telegram (token y secreto)</span><strong id="st-telegram"></strong>
+    </div>
+    <button type="button" id="registrar-telegram" class="sec"
+      >Registrar webhook de Telegram</button
+    >
+    <div id="telegram-res" class="resultado" hidden></div>
+    <div id="correo-res" class="resultado" hidden></div>
+  </section>
+
+  <section id="historial-sec" class="cfg-card" hidden>
+    <h2>Últimos cambios</h2>
+    <ul id="historial" class="historial"></ul>
+  </section>
+</AppLayout>
+
+<style>
+  h1 {
+    font-size: 1.5rem;
+    font-weight: 600;
+    margin: 0 0 8px;
+  }
+  h2 {
+    font-size: 1rem;
+    font-weight: 600;
+    margin: 0 0 6px;
+  }
+  .muted {
+    color: var(--text-muted);
+    font-size: 0.9rem;
+  }
+  :global(.cfg-card) {
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: 18px 20px;
+    margin: 20px 0;
+    max-width: 760px;
+  }
+  :global(.cfg-card .muted) {
+    margin: 0 0 14px;
+  }
+  :global(.cfg-fila) {
+    padding: 12px 0;
+    border-top: 1px solid var(--border);
+  }
+  :global(.cfg-campo) {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    max-width: 360px;
+  }
+  :global(.cfg-campo span) {
+    font-size: 0.85rem;
+    color: var(--text-muted);
+  }
+  :global(.cfg-campo input) {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    color: var(--text);
+    border-radius: var(--radius);
+    padding: 8px 10px;
+    font-family: var(--font-body);
+    font-size: 0.9rem;
+  }
+  :global(.cfg-campo input:disabled) {
+    opacity: 0.6;
+  }
+  :global(.cfg-nota) {
+    display: block;
+    color: var(--text-muted);
+    font-size: 0.78rem;
+    margin-top: 6px;
+  }
+  :global(.cfg-link) {
+    background: none;
+    border: none;
+    color: var(--accent);
+    font-size: 0.8rem;
+    cursor: pointer;
+    padding: 4px 0 0;
+  }
+  :global(.cfg-error) {
+    color: var(--error);
+    font-size: 0.9rem;
+    margin: 10px 0 0;
+  }
+  :global(.cfg-guardar),
+  .sec {
+    background: var(--accent);
+    color: var(--on-accent);
+    border: none;
+    border-radius: var(--radius);
+    padding: 9px 20px;
+    font-weight: 600;
+    font-size: 0.9rem;
+    cursor: pointer;
+    margin-top: 14px;
+  }
+  :global(.cfg-guardar:disabled) {
+    opacity: 0.6;
+    cursor: default;
+  }
+  .sec {
+    background: transparent;
+    border: 1px solid var(--border);
+    color: var(--text);
+    font-weight: 500;
+  }
+  .sec:hover {
+    border-color: var(--accent);
+    color: var(--accent);
+  }
+  .estado {
+    display: flex;
+    justify-content: space-between;
+    padding: 8px 0;
+    border-top: 1px solid var(--border);
+    font-size: 0.9rem;
+    max-width: 420px;
+  }
+  .resultado {
+    margin-top: 14px;
+    font-size: 0.88rem;
+    line-height: 1.5;
+  }
+  .historial {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+    font-size: 0.85rem;
+  }
+  .historial li {
+    padding: 8px 0;
+    border-top: 1px solid var(--border);
+  }
+</style>
+
+<script>
+  import { API_URL } from "../lib/api";
+  import { confirmarGuardado } from "../lib/aviso";
+
+  type Item = {
+    clave: string;
+    etiqueta: string;
+    ayuda: string | null;
+    tipo: string;
+    unidad: string | null;
+    min?: number;
+    max?: number;
+    valor: string;
+    defecto: string;
+    personalizado: boolean;
+    editable: boolean;
+    actualizado: { fecha: string; por: string | null } | null;
+  };
+  type Cat = { id: string; nombre: string; ayuda: string; items: Item[] };
+
+  const el = (s: string) => document.querySelector<HTMLElement>(s)!;
+  const contenedor = el("#categorias");
+  const msg = el("#msg");
+
+  const fechaLocal = (s: string) =>
+    new Date(s.replace(" ", "T") + "Z").toLocaleString("es-MX", {
+      timeZone: "America/Cancun",
+      dateStyle: "medium",
+      timeStyle: "short",
+    });
+
+  function texto(tag: string, t: string, clase = ""): HTMLElement {
+    const e = document.createElement(tag);
+    e.textContent = t;
+    if (clase) e.className = clase;
+    return e;
+  }
+
+  // Devuelve null si salió bien, o el mensaje de error.
+  async function enviar(
+    cambios: Record<string, string | null>,
+  ): Promise<string | null> {
+    const res = await fetch(`${API_URL}/config`, {
+      method: "PATCH",
+      credentials: "include",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ cambios }),
+    }).catch(() => null);
+    if (res && res.status === 401) {
+      window.location.href = "/login";
+      return "Sesión vencida.";
+    }
+    const data = res ? await res.json().catch(() => ({})) : {};
+    return !res || !res.ok ? (data.error ?? "No se pudo guardar.") : null;
+  }
+
+  async function exito(titulo: string) {
+    const eleccion = await confirmarGuardado({
+      titulo,
+      mensaje:
+        "El ajuste se guardó correctamente. Se aplica de inmediato o, como máximo, en unos segundos.",
+      volverHref: "/",
+      volverTexto: "Ir al inicio",
+      seguirTexto: "Seguir configurando",
+    });
+    if (eleccion === "seguir") cargar();
+  }
+
+  function tarjeta(cat: Cat): HTMLElement {
+    const sec = document.createElement("section");
+    sec.className = "cfg-card";
+    sec.append(texto("h2", cat.nombre), texto("p", cat.ayuda, "muted"));
+
+    const error = texto("p", "", "cfg-error");
+    error.hidden = true;
+    error.setAttribute("role", "alert");
+    const controles: {
+      it: Item;
+      input: HTMLInputElement | HTMLSelectElement;
+    }[] = [];
+
+    for (const it of cat.items) {
+      const fila = document.createElement("div");
+      fila.className = "cfg-fila";
+
+      const label = document.createElement("label");
+      label.className = "cfg-campo";
+      label.append(
+        texto("span", it.etiqueta + (it.unidad ? ` (${it.unidad})` : "")),
+      );
+      let input: HTMLInputElement | HTMLSelectElement;
+      if (it.tipo === "booleano") {
+        const sel = document.createElement("select");
+        sel.append(new Option("No", "false"), new Option("Sí", "true"));
+        input = sel;
+      } else {
+        const campo = document.createElement("input");
+        campo.type =
+          it.tipo === "email"
+            ? "email"
+            : it.tipo === "url"
+              ? "url"
+              : it.tipo === "texto"
+                ? "text"
+                : "number";
+        if (it.tipo === "numero") campo.step = "any";
+        if (it.tipo === "entero") campo.step = "1";
+        if (it.min !== undefined && it.min !== null) campo.min = String(it.min);
+        if (it.max !== undefined && it.max !== null) campo.max = String(it.max);
+        input = campo;
+      }
+      input.value = it.valor;
+      input.disabled = !it.editable;
+      label.append(input);
+      fila.append(label);
+
+      const notas = [
+        it.ayuda,
+        `Por defecto: ${it.defecto === "" ? "—" : it.defecto}`,
+        it.actualizado
+          ? `Modificado el ${fechaLocal(it.actualizado.fecha)}${it.actualizado.por ? " por " + it.actualizado.por : ""}`
+          : null,
+        it.editable ? null : "Solo el administrador puede cambiarlo.",
+      ]
+        .filter(Boolean)
+        .join(" · ");
+      fila.append(texto("small", notas, "cfg-nota"));
+
+      if (it.editable && it.personalizado) {
+        const r = document.createElement("button");
+        r.type = "button";
+        r.className = "cfg-link";
+        r.textContent = "Restablecer al valor por defecto";
+        r.addEventListener("click", async () => {
+          if (
+            !confirm(
+              `¿Volver "${it.etiqueta}" a su valor por defecto (${it.defecto || "—"})?`,
+            )
+          )
+            return;
+          error.hidden = true;
+          const err = await enviar({ [it.clave]: null });
+          if (err) {
+            error.textContent = err;
+            error.hidden = false;
+            return;
+          }
+          await exito("Ajuste restablecido");
+        });
+        fila.append(r);
+      }
+      controles.push({ it, input });
+      sec.append(fila);
+    }
+
+    sec.append(error);
+    if (cat.items.some((i) => i.editable)) {
+      const guardar = document.createElement("button");
+      guardar.type = "button";
+      guardar.className = "cfg-guardar";
+      guardar.textContent = "Guardar";
+      guardar.addEventListener("click", async () => {
+        error.hidden = true;
+        const cambios: Record<string, string | null> = {};
+        for (const { it, input } of controles) {
+          if (!input.disabled && input.value.trim() !== it.valor)
+            cambios[it.clave] = input.value.trim();
+        }
+        if (!Object.keys(cambios).length) {
+          error.textContent = "No hay cambios que guardar.";
+          error.hidden = false;
+          return;
+        }
+        guardar.disabled = true;
+        const err = await enviar(cambios);
+        guardar.disabled = false;
+        if (err) {
+          error.textContent = err;
+          error.hidden = false;
+          return;
+        }
+        await exito("Configuración guardada");
+      });
+      sec.append(guardar);
+    }
+    return sec;
+  }
+
+  async function cargarHistorial() {
+    const res = await fetch(`${API_URL}/config/historial?limit=15`, {
+      credentials: "include",
+    });
+    if (!res.ok) return;
+    const { historial } = await res.json();
+    const lista = el("#historial");
+    lista.replaceChildren();
+    if (!historial.length) {
+      el("#historial-sec").hidden = true;
+      return;
+    }
+    for (const h of historial) {
+      const li = document.createElement("li");
+      const antes =
+        h.valor_anterior === null ? "valor por defecto" : h.valor_anterior;
+      const despues =
+        h.valor_nuevo === null ? "valor por defecto" : h.valor_nuevo;
+      li.textContent = `${fechaLocal(h.created_at)} · ${h.usuario ?? "Sistema"} · ${h.etiqueta}: ${antes} → ${despues}`;
+      lista.append(li);
+    }
+    el("#historial-sec").hidden = false;
+  }
+
+  async function cargar() {
+    const res = await fetch(`${API_URL}/config`, { credentials: "include" });
+    if (res.status === 401) {
+      window.location.href = "/login";
+      return;
+    }
+    if (res.status === 403) {
+      msg.textContent = "No tienes permiso para ver la configuración.";
+      return;
+    }
+    if (!res.ok) {
+      msg.textContent = "No se pudo cargar la configuración.";
+      return;
+    }
+    const data: {
+      categorias: Cat[];
+      integraciones: {
+        worker_pagos: boolean;
+        token_servicio: boolean;
+        resend: boolean;
+        almacen_vouchers: boolean;
+        telegram_bot: boolean;
+        telegram_secreto: boolean;
+      };
+    } = await res.json();
+    msg.hidden = true;
+    contenedor.replaceChildren(...data.categorias.map(tarjeta));
+
+    el("#st-worker").textContent = data.integraciones.worker_pagos
+      ? "✓ Configurado"
+      : "✗ Sin configurar";
+    el("#st-token").textContent = data.integraciones.token_servicio
+      ? "✓ Configurado"
+      : "✗ Sin configurar";
+    el("#st-resend").textContent = data.integraciones.resend
+      ? "✓ Configurado"
+      : "✗ Sin configurar";
+    el("#st-telegram").textContent =
+      data.integraciones.telegram_bot && data.integraciones.telegram_secreto
+        ? "✓ Configurado"
+        : "✗ Sin configurar";
+    el("#integraciones").hidden = false;
+    cargarHistorial();
+  }
+
+  el("#probar-worker").addEventListener("click", async () => {
+    const out = el("#probar-res");
+    out.hidden = false;
+    out.textContent = "Verificando…";
+    const res = await fetch(`${API_URL}/config/probar/worker`, {
+      method: "POST",
+      credentials: "include",
+    }).catch(() => null);
+    if (!res || !res.ok) {
+      out.textContent = "No se pudo hacer la verificación.";
+      return;
+    }
+    const d = await res.json();
+    if (!d.ok) {
+      out.textContent = "✗ " + d.mensaje;
+      return;
+    }
+    const lineas = [
+      d.coincide
+        ? "✓ Conexión correcta y el tipo de cambio del worker coincide con el del CRM."
+        : "⚠ Conexión correcta, pero el tipo de cambio del worker NO coincide con el del CRM.",
+      `Worker: MXN por USD = ${d.worker.tcMXN} · CAD por USD = ${d.worker.tcCAD}`,
+      `CRM: MXN por USD = ${d.crm.mxn_por_usd} · CAD por USD = ${d.crm.cad_por_usd}`,
+    ];
+    if (!d.coincide) {
+      lineas.push(
+        `Ajusta TIPO_CAMBIO_MXN (${d.crm.mxn_por_usd}) y TIPO_CAMBIO_CAD (${d.crm.cad_por_usd}) en el worker, o cambia las tasas aquí, para que los precios sean consistentes.`,
+      );
+    }
+    out.replaceChildren(...lineas.map((l) => texto("div", l)));
+  });
+  el("#probar-correo").addEventListener("click", async () => {
+    const out = el("#correo-res");
+    out.hidden = false;
+    out.textContent = "Enviando…";
+    const res = await fetch(`${API_URL}/config/probar/correo`, {
+      method: "POST",
+      credentials: "include",
+    }).catch(() => null);
+    const d = res ? await res.json().catch(() => ({})) : {};
+    out.textContent = !res
+      ? "✗ No se pudo conectar."
+      : d.ok
+        ? `✓ Correo de prueba enviado a ${d.para}. Revisa tu bandeja (y el spam).`
+        : `✗ ${d.mensaje ?? d.error ?? "No se pudo enviar."}`;
+  });
+  el("#registrar-telegram").addEventListener("click", async () => {
+    const out = el("#telegram-res");
+    out.hidden = false;
+    out.textContent = "Registrando…";
+    const res = await fetch(`${API_URL}/telegram/registrar`, {
+      method: "POST",
+      credentials: "include",
+    }).catch(() => null);
+    const d = res ? await res.json().catch(() => ({})) : {};
+    out.textContent = !res
+      ? "✗ No se pudo conectar."
+      : d.ok
+        ? `✓ Webhook registrado para @${d.bot}. Ahora activa "Bot de Telegram activo" arriba y vincula tu cuenta en Mi cuenta.`
+        : `✗ ${d.mensaje ?? d.error ?? "No se pudo registrar."}`;
+  });
+  document.addEventListener("auth-ready", cargar);
+</script>
