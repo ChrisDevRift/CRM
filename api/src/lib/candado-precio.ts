@@ -3,9 +3,9 @@
 // Toda ruta que escriba reserva.monto o un precio derivado pasa por aquí.
 import type { UsuarioSesion } from "./auth";
 import { esAdmin } from "./roles";
-import { r2, resumenPagos } from "./pagos";
+import { saldosReserva } from "./pagos";
 
-/** Con la reserva pagada por completo, estos campos solo los cambia un admin y con motivo. */
+/** Con el traslado pagado por completo, estos campos solo los cambia un admin y con motivo. */
 export const CAMPOS_PRECIO = [
   "zona_origen_id",
   "zona_destino_id",
@@ -24,33 +24,33 @@ export const CAMPOS_PRECIO = [
 ];
 
 export type EstadoCobro = {
-  pagado_completo: boolean;
-  tiene_pagos: boolean; // cobros confirmados o un enlace pendiente (se puede pagar en cualquier momento)
+  pagado_completo: boolean; // de ESTE traslado
+  tiene_pagos: boolean; // de toda la reserva: cobros confirmados o un enlace pendiente (se puede pagar en cualquier momento)
 };
 
 /**
- * El candado es de TODA la reserva (grupo): si está pagada por completo, todos sus traslados quedan protegidos.
- * Los traslados cancelados no suman a lo que se debe, y lo retenido por ellos no cuenta como pago de los demás.
- *
- * Provisional: hoy un pago no pertenece a un traslado concreto. Por eso, si un admin sube el precio de uno,
- * el grupo vuelve a tener saldo y se abre el candado de todos. La solución definitiva (pago asignado a un
- * traslado) llega en la fase del enlace de diferencia.
+ * El candado del precio es de CADA traslado: queda protegido si lo cobrado es mayor a 0 y cubre su total.
+ * Como cada pago tiene su reparto guardado, cambiar el precio de uno no abre ni cierra el de los demás.
+ * Un traslado cancelado del que se retuvo dinero también queda protegido.
+ * La moneda es de toda la reserva: basta un pago en cualquiera de sus traslados para bloquearla.
  */
 export async function estadoCobro(
   db: D1Database,
   reservaId: number,
 ): Promise<EstadoCobro> {
-  const s = await resumenPagos(db, reservaId);
-  if (!s) return { pagado_completo: false, tiene_pagos: false };
+  const s = await saldosReserva(db, reservaId);
+  const t = s?.tramos.find((x) => x.id === reservaId);
+  if (!s || !t) return { pagado_completo: false, tiene_pagos: false };
   const p = await db
     .prepare(
       `SELECT 1 AS si FROM pago WHERE estado IN ('confirmado','pendiente')
-       AND reserva_id IN (${s.ids.map(() => "?").join(",")}) LIMIT 1`,
+       AND reserva_id IN (${s.tramos.map(() => "?").join(",")}) LIMIT 1`,
     )
-    .bind(...s.ids)
+    .bind(...s.tramos.map((x) => x.id))
     .first();
   return {
-    pagado_completo: r2(s.pagado - s.reembolsado) > 0 && s.saldo <= 0.01,
+    pagado_completo:
+      t.retenido > 0 || (t.cobrado > 0 && t.por_cobrar <= 0.01),
     tiene_pagos: !!p,
   };
 }

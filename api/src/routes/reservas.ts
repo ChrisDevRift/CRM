@@ -32,8 +32,20 @@ import { normalizarTelefono } from "../lib/telefono";
 import { encolarReserva, procesarPendientes } from "../lib/notificaciones";
 import { sincronizarSolicitudComentario } from "../lib/comentarios";
 import { registrarActividad } from "../lib/actividad";
-import { cobradoTraslado } from "../lib/reembolsos";
+import {
+  r2,
+  recalcularEstadoPago,
+  saldoGrupo,
+  saldosReserva,
+} from "../lib/pagos";
+import {
+  MOTIVO_STRIPE,
+  registrarDeStripe,
+  reembolsosPorAsignar,
+  topeDevolver,
+} from "../lib/reembolsos";
 import { estadoCobro } from "../lib/candado-precio";
+import { ANCLAS } from "../lib/lugares";
 
 export const reservasRoutes = new Hono<{
   Bindings: Bindings;
@@ -244,12 +256,20 @@ reservasRoutes.post("/", requireServiceToken(), async (c) => {
       : fuente === "importada"
         ? "confirmada"
         : "nueva";
-  // El efectivo se cobra al abordar: queda pendiente hasta que alguien lo marque como pagado.
+  // Solo queda «pagado» lo que entra al libro de pagos (Stripe o PayPal). El efectivo, la transferencia
+  // o un método desconocido quedan pendientes hasta que se registre el cobro.
+  // IMPORTANTE para la futura importación desde Excel: no basta con mandar un estado «pagado». Tiene que
+  // REGISTRAR los pagos (filas en pago y en pago_aplicacion, también los de efectivo, terminal y
+  // transferencia); si no, recalcularEstadoPago los verá como deuda y los dejará en «pendiente».
+  const cobradoEnLinea =
+    esVenta &&
+    ["stripe", "paypal"].includes(String(metodoPago)) &&
+    monto > 0;
   const estadoPago = !esVenta
     ? "no_aplica"
-    : metodoPago === "efectivo"
-      ? "pendiente"
-      : "pagado";
+    : cobradoEnLinea
+      ? "pagado"
+      : "pendiente";
   const registradoEn = registroAUtc(body.registradoEn);
 
   // Upsert por código. El worker puede mandar la misma reserva varias veces
@@ -259,7 +279,8 @@ reservasRoutes.post("/", requireServiceToken(), async (c) => {
   //  - si el staff ya la movió a completada/cancelada, el estado NO retrocede;
   //  - una venta nunca se degrada a cotización;
   //  - origen, destino, notas, etc. no se pisan (el staff pudo editarlos);
-  //  - una venta que ya tiene pagos conserva su precio, moneda y desglose: el reenvío solo completa lo que falte.
+  //  - una venta que ya tiene pagos conserva su precio, moneda, desglose y estado de pago: el reenvío solo
+  //    completa lo que falte.
   const previa = await c.env.DB.prepare(
     "SELECT id FROM reserva WHERE codigo = ? AND es_venta = 1",
   )
@@ -290,6 +311,7 @@ reservasRoutes.post("/", requireServiceToken(), async (c) => {
          THEN excluded.moneda ELSE reserva.moneda END,
        metodo_pago = COALESCE(excluded.metodo_pago, reserva.metodo_pago),
        estado_pago = CASE
+         WHEN ? = 1 THEN reserva.estado_pago
          WHEN excluded.estado_pago = 'pagado' THEN 'pagado' ELSE reserva.estado_pago END,
        referencia_pago_externa = COALESCE(excluded.referencia_pago_externa, reserva.referencia_pago_externa),
        reserva_padre = COALESCE(reserva.reserva_padre, excluded.reserva_padre),
@@ -335,6 +357,7 @@ reservasRoutes.post("/", requireServiceToken(), async (c) => {
       conservar,
       conservar,
       conservar,
+      conservar,
     )
     .run();
   await c.env.DB.prepare(
@@ -345,29 +368,38 @@ reservasRoutes.post("/", requireServiceToken(), async (c) => {
     .run();
   // Cobro de la web (Stripe o PayPal) al libro de pagos. Idempotente: un traslado recibe a lo más
   // un pago "web", sin importar cuántas veces el navegador, el webhook y el cron reenvíen la reserva.
-  if (
-    esVenta &&
-    estadoPago === "pagado" &&
-    ["stripe", "paypal"].includes(String(metodoPago)) &&
-    monto > 0
-  ) {
-    await c.env.DB.prepare(
-      `INSERT INTO pago (reserva_id, tipo, metodo, proveedor, origen, estado, monto, moneda, referencia)
-       SELECT r.id, 'total', ?2, CASE WHEN ?2 = 'stripe' THEN 'stripe' END, ?6, 'confirmado', ?3, ?4, ?5
+  // El sitio manda un pago por traslado, así que cada uno cubre completo el suyo.
+  if (cobradoEnLinea) {
+    const pagoWeb = c.env.DB.prepare(
+      `INSERT INTO pago (reserva_id, tipo, concepto, metodo, proveedor, origen, estado, monto, moneda, referencia)
+       SELECT r.id, 'total', 'total', ?2, CASE WHEN ?2 = 'stripe' THEN 'stripe' END, ?6, 'confirmado', ?3, ?4, ?5
        FROM reserva r
        WHERE r.codigo = ?1
          AND NOT EXISTS (SELECT 1 FROM pago p WHERE p.reserva_id = r.id AND p.origen IN ('web','migracion'))`,
-    )
-      .bind(
-        codigo,
-        metodoPago,
-        monto,
-        moneda,
-        referenciaPago,
-        fuente === "importada" ? "migracion" : "web",
-      )
-      .run();
+    ).bind(
+      codigo,
+      metodoPago,
+      monto,
+      moneda,
+      referenciaPago,
+      fuente === "importada" ? "migracion" : "web",
+    );
+    await c.env.DB.batch([
+      pagoWeb,
+      c.env.DB.prepare(
+        `INSERT INTO pago_aplicacion (pago_id, reserva_id, monto)
+         SELECT p.id, p.reserva_id, p.monto FROM pago p JOIN reserva r ON r.id = p.reserva_id
+         WHERE r.codigo = ? AND p.origen IN ('web','migracion') AND p.estado = 'confirmado'
+           AND NOT EXISTS (SELECT 1 FROM pago_aplicacion a WHERE a.pago_id = p.id)`,
+      ).bind(codigo),
+    ]);
   }
+  const guardada = await c.env.DB.prepare(
+    "SELECT id FROM reserva WHERE codigo = ?",
+  )
+    .bind(codigo)
+    .first<{ id: number }>();
+  if (guardada) await recalcularEstadoPago(c.env.DB, guardada.id, null);
   // El desglose se completa sin pisar: un reenvío sin esos datos no los borra.
   await c.env.DB.prepare(
     `UPDATE reserva SET
@@ -409,6 +441,26 @@ reservasRoutes.post("/", requireServiceToken(), async (c) => {
       conservar,
     )
     .run();
+  // Zonas de precio: las manda el worker (con ellas calculó lo cobrado); si no llegan, se usa la del lugar del
+  // catálogo cuando el texto es exactamente el suyo. Solo se completa lo que falta, y solo si el equipo no
+  // cambió el lugar después (el worker puede mandar el texto recortado, por eso se compara el inicio).
+  for (const [lado, zona] of [
+    ["origen", body.zonaOrigen],
+    ["destino", body.zonaDestino],
+  ] as const) {
+    const texto = String(body[lado] ?? "").trim();
+    const nombre =
+      String(zona ?? "").trim() ||
+      ANCLAS.find((a) => [a.label.es, a.label.en].includes(texto))?.zone;
+    if (!texto || !nombre) continue;
+    await c.env.DB.prepare(
+      `UPDATE reserva SET zona_${lado}_id = (SELECT id FROM zona WHERE nombre = ?1)
+       WHERE codigo = ?2 AND zona_${lado}_id IS NULL
+         AND substr(trim(${lado}), 1, length(?3)) = ?3`,
+    )
+      .bind(nombre, codigo, texto)
+      .run();
+  }
   // Si el código trae landing (LTR-XXXXXX-OODD), se guardan los ids de origen y destino y,
   // con la tabla `ancla`, también las zonas de precio (zona_origen_id / zona_destino_id).
   const ancla = decodificarCodigo(codigo);
@@ -469,8 +521,58 @@ reservasRoutes.post("/", requireServiceToken(), async (c) => {
 });
 // ════════════════════════════════════════════════════════════════════════
 //  POST /reservas/stripe-evento — el worker de pagos avisa de lo ocurrido en Stripe.
-//  Solo reembolsos: si ya están registrados no hace nada; si no, los registra.
+//  { tipo: "reembolso", codigo, monto (acumulado del cobro), moneda, cobro: "ch_…", pagoId? (enlace del CRM) }
+//  reembolsos?: [{ id: "re_…", monto }] — todos los del cobro. Con ella se reconocen por identificador los que hizo el
+//  CRM y no se confunden con los manuales; sin ella se compara el acumulado con lo registrado.
+//  Solo registra lo que el CRM no tenga ya. Si no se sabe a qué traslado corresponde, queda por asignar.
 // ════════════════════════════════════════════════════════════════════════
+type ReembolsoStripe = { id: string; monto: number };
+/** La lista del aviso. null = no vino o no se entiende: se usa el acumulado. */
+function leerReembolsos(v: unknown): ReembolsoStripe[] | null {
+  if (!Array.isArray(v)) return null;
+  const lista = v.map((x) => ({ id: String(x?.id ?? ""), monto: r2(Number(x?.monto)) }));
+  return lista.every((x) => /^[a-z]+_\w+$/i.test(x.id) && x.monto > 0) ? lista : null;
+}
+
+/** Cuánto de ese cobro ya consta en el CRM como devuelto por Stripe. Lo devuelto a mano no cuenta. */
+async function reconocerReembolsos(
+  db: D1Database,
+  lista: ReembolsoStripe[],
+  pagoId: number | null,
+  candidatos: number[],
+): Promise<{ ya: number; ids: Set<string> }> {
+  // Del cobro: los del enlace del CRM o, si es de la web, los de sus traslados que no salieron de un enlace.
+  const delCobro = pagoId
+    ? "x.pago_id = ?1 AND ?2 IS NOT NULL"
+    : `?1 IS NULL AND x.reserva_id IN (SELECT value FROM json_each(?2))
+       AND COALESCE((SELECT p.origen FROM pago p WHERE p.id = x.pago_id), '') <> 'enlace_crm'`;
+  const [conocidos, sinId, sinFila] = await db.batch<{ id: string; n: number }>([
+    db
+      .prepare(
+        `SELECT stripe_refund_id AS id, monto AS n FROM reembolso
+         WHERE stripe_refund_id IN (SELECT value FROM json_each(?))`,
+      )
+      .bind(JSON.stringify(lista.map((x) => x.id))),
+    // Los que se registraron por el acumulado no tienen identificador; los migrados no dicen de dónde salieron.
+    db
+      .prepare(
+        `SELECT COALESCE(SUM(x.monto), 0) AS n FROM reembolso x
+         WHERE ((x.via = 'stripe' AND x.stripe_refund_id IS NULL) OR x.motivo = 'migración') AND ${delCobro}`,
+      )
+      .bind(pagoId, JSON.stringify(candidatos)),
+    // Antes de la fase S1 el aviso solo cambiaba monto_reembolsado, sin fila en el libro.
+    db
+      .prepare(
+        `SELECT COALESCE(SUM(MAX(0, COALESCE(r.monto_reembolsado, 0) -
+                (SELECT COALESCE(SUM(x.monto), 0) FROM reembolso x WHERE x.reserva_id = r.id))), 0) AS n
+         FROM reserva r WHERE ?1 IS NULL AND r.id IN (SELECT value FROM json_each(?2))`,
+      )
+      .bind(pagoId, JSON.stringify(candidatos)),
+  ]);
+  const suma = [...conocidos.results, ...sinId.results, ...sinFila.results].reduce((s, x) => s + Number(x.n), 0);
+  return { ya: r2(suma), ids: new Set(conocidos.results.map((x) => x.id)) };
+}
+
 reservasRoutes.post("/stripe-evento", requireServiceToken(), async (c) => {
   const b = await c.req.json<Record<string, unknown>>().catch(() => null);
   if (!b || b.tipo !== "reembolso")
@@ -478,58 +580,246 @@ reservasRoutes.post("/stripe-evento", requireServiceToken(), async (c) => {
   const codigo = String(b.codigo ?? "")
     .trim()
     .toUpperCase();
-  const total = Number(b.monto); // reembolsado acumulado del cobro
+  let total = r2(Number(b.monto)); // reembolsado acumulado del cobro
   if (!codigo || !(total > 0)) return c.json({ error: "datos inválidos" }, 400);
+  const db = c.env.DB;
+  const pagoId = Number(b.pagoId) > 0 ? Number(b.pagoId) : null;
+  const cobro = String(b.cobro ?? "").trim().slice(0, 80) || `web:${codigo}`;
 
-  const { results } = await c.env.DB.prepare(
-    `SELECT id, codigo, monto, estado_pago, monto_reembolsado
-     FROM reserva WHERE (codigo = ?1 OR reserva_padre = ?1) AND es_venta = 1`,
-  )
-    .bind(codigo)
-    .all<{
-      id: number;
-      codigo: string;
-      monto: number;
-      estado_pago: string;
-      monto_reembolsado: number | null;
-    }>();
-  if (!results.length) return c.json({ resultado: "no_encontrada" }, 404);
+  // Los traslados a los que puede corresponder y lo que el CRM ya sabe de ese cobro
+  let candidatos: number[];
+  let ya: number;
+  if (pagoId) {
+    const p = await db
+      .prepare(
+        `SELECT p.reserva_id, p.estado, p.moneda,
+                (SELECT json_group_array(a.reserva_id) FROM pago_aplicacion a WHERE a.pago_id = p.id) AS cubre,
+                (SELECT COALESCE(SUM(x.monto), 0) FROM reembolso x WHERE x.pago_id = p.id) AS ya
+         FROM pago p WHERE p.id = ? AND p.origen = 'enlace_crm'`,
+      )
+      .bind(pagoId)
+      .first<{ reserva_id: number; estado: string; moneda: string; cubre: string; ya: number }>();
+    if (!p) return c.json({ resultado: "no_encontrada" }, 404);
+    if (p.estado !== "confirmado")
+      return c.json({ error: "el pago de ese enlace no está confirmado" }, 409);
+    candidatos = JSON.parse(p.cubre);
+    if (!candidatos.length) candidatos = [p.reserva_id];
+    ya = Number(p.ya);
+  } else {
+    const { results } = await db
+      .prepare(
+        `SELECT id, COALESCE(monto_reembolsado, 0) AS reembolsado,
+                (SELECT COALESCE(SUM(x.monto), 0) FROM reembolso x JOIN pago p ON p.id = x.pago_id
+                 WHERE x.reserva_id = reserva.id AND p.origen = 'enlace_crm') AS de_enlaces
+         FROM reserva WHERE (codigo = ?1 OR reserva_padre = ?1) AND es_venta = 1`,
+      )
+      .bind(codigo)
+      .all<{ id: number; reembolsado: number; de_enlaces: number }>();
+    if (!results.length) return c.json({ resultado: "no_encontrada" }, 404);
+    candidatos = results.map((r) => r.id);
+    ya = results.reduce((s, r) => s + r.reembolsado - r.de_enlaces, 0);
+  }
+  const lista = leerReembolsos(b.reembolsos);
+  let refundId: string | null = null;
+  if (lista) {
+    total = r2(lista.reduce((s, x) => s + x.monto, 0));
+    const reconocido = await reconocerReembolsos(db, lista, pagoId, candidatos);
+    ya = reconocido.ya;
+    // Uno solo sin registrar y por el monto exacto: se guarda con su identificador.
+    const nuevos = lista.filter((x) => !reconocido.ids.has(x.id));
+    if (nuevos.length === 1) refundId = nuevos[0].id;
+  }
+  const previo = await db
+    .prepare(
+      "SELECT COALESCE(SUM(por_asignar + descartado), 0) AS n FROM reembolso_stripe WHERE cobro = ?",
+    )
+    .bind(cobro)
+    .first<{ n: number }>();
+  const nuevo = r2(total - ya - Number(previo?.n ?? 0));
+  if (nuevo <= 0.005) return c.json({ resultado: "ya_registrado" });
 
-  const yaRegistrado = results.reduce(
-    (s, r) => s + Number(r.monto_reembolsado ?? 0),
-    0,
+  const id = candidatos[0];
+  const saldos = await saldosReserva(db, id);
+  const t = saldos?.tramos.find((x) => x.id === id);
+  if (!saldos || !t) return c.json({ resultado: "no_encontrada" }, 404);
+  const moneda = String(b.moneda ?? "").trim().toUpperCase();
+  if (moneda && moneda !== t.moneda)
+    return c.json({ error: `moneda inesperada (${moneda}, se esperaba ${t.moneda})` }, 409);
+
+  const unico = candidatos.length === 1;
+  // Tope: lo que se cobró. Una reserva de la web sin pagos en el libro usa su precio.
+  const tope =
+    !pagoId && t.aplicado <= 0 ? r2(t.monto - t.reembolsado) : topeDevolver(t);
+  const directo = unico ? Math.max(0, Math.min(nuevo, tope)) : 0;
+  const sobra = unico ? r2(nuevo - directo) : 0;
+  const pagoWeb = saldos.pagos.find(
+    (p) =>
+      p.reserva_id === id &&
+      p.metodo === "stripe" &&
+      ["web", "migracion"].includes(p.origen),
   );
-  if (total <= yaRegistrado + 0.005)
-    return c.json({ resultado: "ya_registrado" });
-  // Con varios traslados no se puede saber a cuál corresponde: se avisa para resolverlo a mano.
-  if (results.length > 1) return c.json({ resultado: "sin_asignar" });
-
-  const r = results[0];
-  const nuevo = Math.min(total, Number(r.monto));
-  await c.env.DB.batch([
-    c.env.DB.prepare(
-      "UPDATE reserva SET estado_pago = 'reembolsado', monto_reembolsado = ?, updated_at = datetime('now') WHERE id = ?",
-    ).bind(nuevo, r.id),
-    c.env.DB.prepare(
-      "INSERT INTO reserva_evento (reserva_id, usuario_id, tipo, detalle) VALUES (?, NULL, 'estado', ?)",
-    ).bind(
-      r.id,
-      JSON.stringify({
-        estado_pago: { antes: r.estado_pago, despues: "reembolsado" },
-        monto_reembolsado: { antes: r.monto_reembolsado, despues: nuevo },
-        reembolso_stripe: {
-          antes: null,
-          despues: "hecho directamente en Stripe",
-        },
-      }),
-    ),
-  ]);
+  try {
+    await db.batch([
+      // UNIQUE(cobro, total): si Stripe repite el aviso, falla y no se registra nada más.
+      db
+        .prepare(
+          `INSERT INTO reembolso_stripe (grupo_id, pago_id, cobro, total, monto, por_asignar, descartado, moneda)
+           SELECT grupo_id, ?2, ?3, ?4, ?5, ?6, ?7, ?8 FROM reserva WHERE id = ?1`,
+        )
+        .bind(id, pagoId, cobro, total, nuevo, unico ? 0 : nuevo, sobra, t.moneda),
+      ...(directo > 0
+        ? registrarDeStripe(db, {
+            reservaId: id,
+            pagoId: pagoId ?? pagoWeb?.id ?? null,
+            refundId: lista?.find((x) => x.id === refundId)?.monto === directo ? refundId : null,
+            monto: directo,
+            moneda: t.moneda,
+            antes: t.reembolsado,
+            usuarioId: null,
+          })
+        : []),
+    ]);
+  } catch (e) {
+    if (String(e).includes("UNIQUE")) return c.json({ resultado: "ya_registrado" });
+    throw e;
+  }
+  if (directo > 0) await recalcularEstadoPago(db, id, null);
   registrarActividad(c, null, "reserva.reembolso_stripe", {
     entidad: "reserva",
-    entidadId: r.id,
-    detalle: { codigo: r.codigo, monto: nuevo },
+    entidadId: id,
+    detalle: {
+      codigo: unico ? t.codigo : codigo,
+      monto: nuevo,
+      moneda: t.moneda,
+      motivo: MOTIVO_STRIPE,
+      ...(unico ? {} : { pendiente: "Varios traslados: falta indicar a cuál corresponde" }),
+      ...(sobra > 0
+        ? { pendiente: `${sobra} ${t.moneda} no se registraron: pasan de lo cobrado en el CRM` }
+        : {}),
+    },
   });
-  return c.json({ resultado: "registrado" });
+  return c.json({ resultado: unico ? "registrado" : "sin_asignar" });
+});
+
+// GET /reservas/reembolsos-stripe → los que faltan por asignar, para Inicio
+reservasRoutes.get("/reembolsos-stripe", requireAuth("reservas.ver"), async (c) =>
+  c.json({ reembolsos: await reembolsosPorAsignar(c.env.DB) }),
+);
+
+const leerPorAsignar = (db: D1Database, id: number, rid: number) =>
+  db
+    .prepare(
+      `SELECT id, pago_id, por_asignar, moneda FROM reembolso_stripe
+       WHERE id = ? AND grupo_id = (SELECT grupo_id FROM reserva WHERE id = ?)`,
+    )
+    .bind(rid, id)
+    .first<{ id: number; pago_id: number | null; por_asignar: number; moneda: string }>();
+
+// POST /reservas/:id/reembolsos-stripe/:rid/asignar  { reserva_id, monto? }  (solo administrador)
+// Se puede asignar en partes. No mueve dinero: Stripe ya lo devolvió.
+reservasRoutes.post("/:id/reembolsos-stripe/:rid/asignar", requireAuth("reservas.ver"), async (c) => {
+  const u = c.get("usuario");
+  if (!esAdmin(u))
+    return c.json({ error: "Solo un administrador puede asignar un reembolso" }, 403);
+  const db = c.env.DB;
+  const id = parseInt(c.req.param("id"));
+  const rid = parseInt(c.req.param("rid"));
+  const b = await c.req.json<{ reserva_id?: number; monto?: number }>().catch(() => null);
+  if (!Number.isFinite(id) || !Number.isFinite(rid) || !b)
+    return c.json({ error: "datos inválidos" }, 400);
+  const s = await leerPorAsignar(db, id, rid);
+  const saldos = s && (await saldosReserva(db, id));
+  if (!s || !saldos) return c.json({ error: "No encontrado" }, 404);
+  if (s.por_asignar <= 0) return c.json({ error: "Ese reembolso ya está asignado" }, 409);
+  const t = saldos.tramos.find((x) => x.id === Number(b.reserva_id));
+  if (!t || t.moneda !== s.moneda)
+    return c.json({ error: "reserva_id: elige un traslado de esta reserva" }, 400);
+  const monto = r2(Number(b.monto ?? s.por_asignar));
+  if (!(monto > 0) || monto > s.por_asignar)
+    return c.json({ error: `monto: mayor a 0 y hasta ${s.por_asignar} ${s.moneda}` }, 400);
+  if (monto > topeDevolver(t))
+    return c.json(
+      {
+        error: `El traslado ${t.codigo} solo tiene ${topeDevolver(t)} ${s.moneda} cobrados: asigna el resto a otro traslado`,
+      },
+      400,
+    );
+  const pagoWeb = saldos.pagos.find(
+    (p) =>
+      p.reserva_id === t.id &&
+      p.metodo === "stripe" &&
+      ["web", "migracion"].includes(p.origen),
+  );
+  try {
+    await db.batch([
+      // CHECK (por_asignar >= 0): si alguien lo asignó al mismo tiempo, falla y no se registra dos veces.
+      db
+        .prepare("UPDATE reembolso_stripe SET por_asignar = ROUND(por_asignar - ?, 2) WHERE id = ?")
+        .bind(monto, rid),
+      ...registrarDeStripe(db, {
+        reservaId: t.id,
+        pagoId: s.pago_id ?? pagoWeb?.id ?? null,
+        monto,
+        moneda: s.moneda,
+        antes: t.reembolsado,
+        usuarioId: u.id,
+      }),
+    ]);
+  } catch (e) {
+    if (String(e).includes("CHECK"))
+      return c.json({ error: "Ese reembolso se acaba de asignar. Actualiza la página." }, 409);
+    throw e;
+  }
+  await recalcularEstadoPago(db, t.id, u.id);
+  registrarActividad(c, u.id, "reserva.reembolso_asignar", {
+    entidad: "reserva",
+    entidadId: t.id,
+    detalle: { codigo: t.codigo, monto, moneda: s.moneda, motivo: MOTIVO_STRIPE },
+  });
+  return c.json({ status: "ok", por_asignar: r2(s.por_asignar - monto) });
+});
+
+// POST /reservas/:id/reembolsos-stripe/:rid/descartar  { motivo }  (solo administrador)
+// Para cuando ese reembolso ya se había registrado a mano: no cambia ningún saldo.
+reservasRoutes.post("/:id/reembolsos-stripe/:rid/descartar", requireAuth("reservas.ver"), async (c) => {
+  const u = c.get("usuario");
+  if (!esAdmin(u))
+    return c.json({ error: "Solo un administrador puede descartar un reembolso" }, 403);
+  const db = c.env.DB;
+  const id = parseInt(c.req.param("id"));
+  const rid = parseInt(c.req.param("rid"));
+  const b = await c.req.json<{ motivo?: string }>().catch(() => null);
+  const motivo = String(b?.motivo ?? "").trim();
+  if (!Number.isFinite(id) || !Number.isFinite(rid)) return c.json({ error: "datos inválidos" }, 400);
+  if (motivo.length < 2 || motivo.length > 200)
+    return c.json({ error: "motivo: entre 2 y 200 caracteres" }, 400);
+  const s = await leerPorAsignar(db, id, rid);
+  if (!s) return c.json({ error: "No encontrado" }, 404);
+  if (s.por_asignar <= 0) return c.json({ error: "Ese reembolso ya está asignado" }, 409);
+  const texto = `${s.por_asignar} ${s.moneda}`;
+  await db.batch([
+    db
+      .prepare(
+        "UPDATE reembolso_stripe SET descartado = ROUND(descartado + por_asignar, 2), por_asignar = 0 WHERE id = ?",
+      )
+      .bind(rid),
+    db
+      .prepare("INSERT INTO reserva_evento (reserva_id, usuario_id, tipo, detalle) VALUES (?, ?, 'editada', ?)")
+      .bind(
+        id,
+        u.id,
+        JSON.stringify({
+          "Reembolso de Stripe por asignar": { antes: texto, despues: "Descartado" },
+          motivo: { antes: null, despues: motivo },
+        }),
+      ),
+  ]);
+  registrarActividad(c, u.id, "reserva.reembolso_descartar", {
+    entidad: "reserva",
+    entidadId: id,
+    detalle: { monto: s.por_asignar, moneda: s.moneda, motivo },
+  });
+  return c.json({ status: "ok" });
 });
 // ════════════════════════════════════════════════════════════════════════
 //  GET /reservas — lista para el panel, con filtros básicos
@@ -614,13 +904,17 @@ reservasRoutes.get("/:id", requireAuth("reservas.ver"), async (c) => {
           .all()
       ).results
     : [];
-  // Con la reserva pagada por completo, solo un admin cambia lo que afecta el precio (regla en candado-precio.ts).
-  const cobrado = await cobradoTraslado(c.env.DB, id);
+  // Con el traslado pagado por completo, solo un admin cambia lo que afecta el precio (regla en candado-precio.ts).
+  const saldos = await saldosReserva(c.env.DB, id);
+  const saldo = saldos?.tramos.find((t) => t.id === id) ?? null;
   const { pagado_completo, tiene_pagos } = await estadoCobro(c.env.DB, id);
   return c.json({
     reserva,
     hermanos,
-    cobrado,
+    saldo, // de este traslado
+    saldo_grupo: saldos && saldoGrupo(saldos.tramos),
+    // De un cancelado, lo que se retuvo.
+    cobrado: saldo ? r2(saldo.cobrado + saldo.retenido) : 0,
     pagado_completo,
     puede_editar_precio: !pagado_completo || esAdmin(c.get("usuario")),
     puede_cambiar_moneda: !tiene_pagos,

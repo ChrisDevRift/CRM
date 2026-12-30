@@ -14,6 +14,7 @@ import AppLayout from '../../layouts/AppLayout.astro';
       <span>Correo</span>
       <span>Rol</span>
       <span>Estado</span>
+      <span>Google</span>
       <span>Último acceso</span>
       <span class="fila__num">Permisos</span>
     </div>
@@ -56,8 +57,8 @@ import AppLayout from '../../layouts/AppLayout.astro';
   }
   .lista :global(.fila) {
     display: grid;
-    grid-template-columns: minmax(160px, 1fr) minmax(200px, 1.4fr) 190px 190px 170px 90px;
-    min-width: 1000px;
+    grid-template-columns: minmax(130px, 1fr) minmax(180px, 1.4fr) 180px 190px 75px 165px 70px;
+    min-width: 1060px;
     gap: 12px;
     align-items: center;
     padding: 12px 4px;
@@ -124,6 +125,7 @@ import AppLayout from '../../layouts/AppLayout.astro';
     permisos: number;
     plantilla: string | null;
     puede_gestionar: boolean;
+    google: number;
   };
 
   function celda(texto: string, clase = ''): HTMLSpanElement {
@@ -162,6 +164,7 @@ import AppLayout from '../../layouts/AppLayout.astro';
         celda(u.email),
         rol,
         celda(estado, u.activo ? 'fila__activo' : 'fila__apagado'),
+        celda(u.google ? 'Activado' : 'No', u.google ? 'fila__activo' : 'fila__apagado'),
         celda(
           u.ultimo_acceso
             ? new Date(u.ultimo_acceso.replace(' ', 'T') + 'Z').toLocaleString('es-MX', { timeZone: 'America/Cancun' })

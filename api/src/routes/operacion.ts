@@ -281,9 +281,9 @@ operacionRoutes.get("/hoja", requireAuth("reservas.ver"), async (c) => {
     if (verPagos && !grupoVisto.has(grupo)) {
       grupoVisto.add(grupo);
       const rs = await resumenPagos(db, s.id);
-      if (rs && rs.saldo > 0.005) {
-        saldo = { monto: rs.saldo, moneda: rs.moneda };
-        porCobrar.set(rs.moneda, (porCobrar.get(rs.moneda) ?? 0) + rs.saldo);
+      if (rs && rs.por_cobrar > 0.005) {
+        saldo = { monto: rs.por_cobrar, moneda: rs.moneda };
+        porCobrar.set(rs.moneda, (porCobrar.get(rs.moneda) ?? 0) + rs.por_cobrar);
       }
     }
     servicios.push({

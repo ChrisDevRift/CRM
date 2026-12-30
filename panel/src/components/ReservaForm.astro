@@ -220,6 +220,10 @@ const lugares = [
       </div>
       <div class="tarjeta">
         <h2>Pago <span class="muted">(solo lectura)</span></h2>
+        <div id="ed-saldo" class="ed-saldo" hidden></div>
+        <div id="ed-enlace" hidden></div>
+        <p id="ed-saldo-nota" class="muted" hidden>Así quedaría al guardar.</p>
+        <p id="ed-anticipo" class="muted" hidden></p>
         <dl class="ed-lista">
           <div><dt>Estado</dt><dd id="ed-pago-estado">—</dd></div>
           <div><dt>Método</dt><dd id="ed-pago-metodo">—</dd></div>
@@ -592,6 +596,29 @@ const lugares = [
   }
 
   /* Resumen de cambios */
+  .ed .ed-saldo {
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: 10px 12px;
+    font-size: 0.9rem;
+    margin-bottom: 8px;
+  }
+  .ed .ed-saldo div {
+    display: flex;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 2px 0;
+  }
+  .ed .ed-saldo p {
+    margin: 6px 0 0;
+    font-weight: 600;
+  }
+  .ed .ed-saldo p[data-tono="debe"] {
+    color: var(--error);
+  }
+  .ed .ed-saldo p[data-tono="favor"] {
+    color: var(--accent);
+  }
   .ed .ed-lista {
     margin: 0 0 12px;
     display: grid;
@@ -651,9 +678,13 @@ const lugares = [
     actualizarNotas,
     TARIFAS,
     type Extras,
+    type Lugar,
   } from "../lib/traslado";
   import { confirmarGuardado } from "../lib/aviso";
-  import { CAMPO_LABELS } from "../lib/labels";
+  import { pintarEnlaceSaldo } from "../lib/enlace-pago";
+  import { esAdmin } from "../lib/roles";
+  import { CAMPO_LABELS, formatearMonto } from "../lib/labels";
+  import { fraseDiferencia, pintarSaldo, type Saldo } from "../lib/saldo";
 
   type V = Record<string, string | number | null>;
   const root = $("#ed-root");
@@ -750,6 +781,8 @@ const lugares = [
   let pagado = false;
   let puedePrecio = true;
   let monedaLibre = true; // con pagos en la reserva, nadie cambia la moneda
+  let saldo: Saldo | null = null; // lo calcula la API
+  let anticipoPct = 0; // Configuración: porcentaje sugerido de anticipo
   let repintarLugares = () => {};
   const bloqueado = () => pagado && !puedePrecio;
   const BLOQUEABLES = [
@@ -770,6 +803,26 @@ const lugares = [
   const tocaPrecioPagado = (dif: V) =>
     pagado && BLOQUEABLES.some((k) => k in dif);
   const S = { o: lugarVacio(), d: lugarVacio(), veh: "" };
+  const lugarGuardado = (lado: "origen" | "destino"): Lugar => ({
+    texto: String(INI[lado] ?? ""),
+    zona_id: INI[`zona_${lado}_id`] as number | null,
+    ancla_id: null,
+    tipo: null,
+    auto: true,
+    ref: null,
+  });
+  // Un texto nuevo solo vale si se eligió de la lista (la API lo valida igual).
+  // Excepción: un administrador puede escribirlo si ese lado no tiene zona guardada (servicios fuera de tarifa).
+  let admin = false;
+  const textoLibre = (lado: "origen" | "destino") =>
+    admin && !INI[`zona_${lado}_id`];
+  const faltaElegir = (dif: V) =>
+    ("origen" in dif && !S.o.ref && !textoLibre("origen")) ||
+    ("destino" in dif && !S.d.ref && !textoLibre("destino"));
+  const pideMotivo = (dif: V) =>
+    tocaPrecioPagado(dif) ||
+    (pagado &&
+      (["origen", "destino"] as const).some((k) => k in dif && textoLibre(k)));
 
   const extras = iniciarExtras($("#e-extras"), () => cambio());
 
@@ -883,7 +936,50 @@ const lugares = [
     $("#e-moneda-nota").hidden = monedaLibre;
   }
 
+  // Con un precio nuevo sin guardar se compara contra lo ya cobrado, solo como vista previa.
+  function pintarPago(dif: V) {
+    const cambia = "monto" in dif || "moneda" in dif;
+    const cur = leer();
+    const total = Number(cur.monto) || 0;
+    const moneda = String(cur.moneda ?? R?.moneda ?? "USD");
+    const vista: Saldo | null =
+      saldo && cambia && saldo.estado !== "cancelada"
+        ? {
+            ...saldo,
+            moneda,
+            total,
+            por_cobrar: Math.max(0, total - saldo.cobrado),
+            a_favor: Math.max(0, saldo.cobrado - total),
+          }
+        : saldo;
+    pintarSaldo($("#ed-saldo"), vista);
+    $("#ed-saldo-nota").hidden = $("#ed-saldo").hidden || !cambia;
+    // El enlace se genera sobre lo guardado: mientras haya un precio sin guardar no se ofrece.
+    $("#ed-enlace").style.display = cambia ? "none" : "";
+    const a = $("#ed-anticipo");
+    a.hidden = !(anticipoPct > 0 && vista && vista.estado !== "cancelada" && vista.por_cobrar > 0.005);
+    if (!a.hidden)
+      a.textContent = `Anticipo sugerido (${anticipoPct}% del total del traslado): ${formatearMonto((total * anticipoPct) / 100, moneda)}. Solo es una referencia.`;
+  }
+
+  /** Tras guardar (o al abrir) con saldo por cobrar: el enlace pendiente o el botón para generarlo. */
+  async function cargarEnlace() {
+    const caja = $("#ed-enlace");
+    if (!saldo || !(saldo.por_cobrar > 0.005)) {
+      caja.hidden = true;
+      return;
+    }
+    const { ok, data } = await api(`/reservas/${id}/pagos`);
+    pintarEnlaceSaldo(caja, {
+      reservaId: Number(id),
+      datos: ok ? data : null,
+      admin,
+      alCambiar: () => void cargarEnlace(),
+    });
+  }
+
   function leerPermisos(data: any) {
+    saldo = data.saldo ?? null;
     pagado = data.pagado_completo === true;
     puedePrecio = data.puede_editar_precio !== false;
     monedaLibre = data.puede_cambiar_moneda !== false;
@@ -1074,7 +1170,8 @@ const lugares = [
       lista.append(wrap);
     }
     $("#ed-sin-cambios").hidden = llaves.length > 0;
-    $<HTMLButtonElement>("#ed-guardar").disabled = !llaves.length || calculando;
+    $<HTMLButtonElement>("#ed-guardar").disabled =
+      !llaves.length || calculando || faltaElegir(dif);
     const des = $("#e-deshacer");
     des.hidden =
       aMano ||
@@ -1083,8 +1180,9 @@ const lugares = [
       "moneda" in dif ||
       INI.monto === null;
     des.textContent = `Dejar el monto anterior (${mostrar("monto", INI.monto)})`;
-    $<HTMLInputElement>("#e-motivo").required = tocaPrecioPagado(dif);
+    $<HTMLInputElement>("#e-motivo").required = pideMotivo(dif);
     avisos(dif);
+    pintarPago(dif);
   }
 
   // ── Pedir el precio ────────────────────────────────────────────────────
@@ -1170,9 +1268,11 @@ const lugares = [
     // Validaciones
     if (!cur.origen || !cur.destino)
       return error("Origen y destino son obligatorios.");
-    if (!bloqueado() && cur.origen !== INI.origen && !cur.zona_origen_id)
+    if (faltaElegir(dif))
+      return error("Origen y destino: elige una opción de la lista.");
+    if (!bloqueado() && !textoLibre("origen") && cur.origen !== INI.origen && !cur.zona_origen_id)
       return error("Elige una sugerencia o la zona del origen.");
-    if (!bloqueado() && cur.destino !== INI.destino && !cur.zona_destino_id)
+    if (!bloqueado() && !textoLibre("destino") && cur.destino !== INI.destino && !cur.zona_destino_id)
       return error("Elige una sugerencia o la zona del destino.");
     if (!cur.fecha_servicio || !cur.hora_servicio)
       return error("Fecha y hora son obligatorias.");
@@ -1200,7 +1300,7 @@ const lugares = [
     for (const k of ["zona_origen_id", "zona_destino_id"])
       if (k in dif && dif[k] === null) delete dif[k];
 
-    const conMotivo = puedePrecio && tocaPrecioPagado(dif);
+    const conMotivo = puedePrecio && pideMotivo(dif);
     const motivo = val("#e-motivo").trim();
     if (conMotivo && motivo.length < 5) {
       $("#e-motivo").focus();
@@ -1214,7 +1314,9 @@ const lugares = [
       headers: json,
       body: JSON.stringify({
         ...paraEnviar(dif),
-        ...(conMotivo ? { motivo } : {}),
+        ...("origen" in dif ? { lugar_origen: S.o.ref } : {}),
+        ...("destino" in dif ? { lugar_destino: S.d.ref } : {}),
+        ...(motivo && pagado && puedePrecio ? { motivo } : {}),
       }),
     });
     if (!res.ok) {
@@ -1222,6 +1324,7 @@ const lugares = [
       btn.disabled = false;
       return;
     }
+    const montoAntes = "monto" in dif || "moneda" in dif ? mostrar("monto", INI.monto, INI.moneda) : "";
     INI = cur; // lo guardado pasa a ser el nuevo punto de partida
     detenerCalculo();
     aMano = false;
@@ -1233,11 +1336,14 @@ const lugares = [
       R = nuevo.data.reserva;
       pintarCabecera();
       leerPermisos(nuevo.data);
-    }
+    } else saldo = null; // sin el dato nuevo no se afirma nada sobre el saldo
     cambio();
+    void cargarEnlace();
     await confirmarGuardado({
       titulo: "Reserva actualizada",
-      mensaje: "Los cambios de la reserva se guardaron correctamente.",
+      mensaje: montoAntes
+        ? `El precio pasó de ${montoAntes} a ${mostrar("monto", cur.monto, cur.moneda)}. ${saldo ? fraseDiferencia(saldo) : ""}`.trim()
+        : "Los cambios de la reserva se guardaron correctamente.",
       volverHref: `/reservas/${id}`,
       volverTexto: "Volver a la reserva",
       seguirTexto: "Seguir editando",
@@ -1286,7 +1392,7 @@ const lugares = [
     esRedondo = !esMulti && R.tipo_viaje === "round_trip";
     pintarCabecera();
     $("#ed-volver").setAttribute("href", `/reservas/${id}`);
-    $("#ed-ver-pagos").setAttribute("href", `/reservas/${id}`);
+    $("#ed-ver-pagos").setAttribute("href", `/reservas/${id}#s-pagos`);
 
     // Tipo de viaje: solo informativo
     $("#ed-tipo").textContent = esMulti
@@ -1317,28 +1423,20 @@ const lugares = [
     // Lugares con zona (mismo control que Nueva reserva)
     const lo = iniciarLugar($(".lugar[data-lugar='o']"), "o", () => S.o, cambio, {
       zonaFija: bloqueado,
+      original: () => lugarGuardado("origen"),
+      textoLibre: () => textoLibre("origen"),
     });
     const ld = iniciarLugar($(".lugar[data-lugar='d']"), "d", () => S.d, cambio, {
       zonaFija: bloqueado,
+      original: () => lugarGuardado("destino"),
+      textoLibre: () => textoLibre("destino"),
     });
     repintarLugares = () => {
       lo.poner(S.o);
       ld.poner(S.d);
     };
-    lo.poner({
-      texto: String(INI.origen ?? ""),
-      zona_id: INI.zona_origen_id as number | null,
-      ancla_id: null,
-      tipo: null,
-      auto: true,
-    });
-    ld.poner({
-      texto: String(INI.destino ?? ""),
-      zona_id: INI.zona_destino_id as number | null,
-      ancla_id: null,
-      tipo: null,
-      auto: true,
-    });
+    lo.poner(lugarGuardado("origen"));
+    ld.poner(lugarGuardado("destino"));
 
     calculado = datosPrecio(); // al abrir no se recalcula: el monto guardado vale para estos datos
 
@@ -1381,12 +1479,18 @@ const lugares = [
     $("#e-sugerir").addEventListener("click", sugerir);
     $("#ed-guardar").addEventListener("click", guardar);
 
+    const conf = await api("/pagos/config").catch(() => null);
+    anticipoPct = conf?.ok ? Number(conf.data.sugerido_pct) || 0 : 0;
     leerPermisos(rr.data);
+    void cargarEnlace();
     pintarVeh();
     cambio();
     msg.hidden = true;
     $("#ed-grid").hidden = false;
   }
 
-  document.addEventListener("auth-ready", iniciar);
+  document.addEventListener("auth-ready", (e) => {
+    admin = esAdmin((e as CustomEvent).detail?.usuario);
+    iniciar();
+  });
 </script>

@@ -98,6 +98,10 @@ const { id } = Astro.params;
             <dt>Referencia</dt>
             <dd id="d-referencia">—</dd>
           </dl>
+          <div id="d-saldo" class="saldo" hidden></div>
+          <div id="d-enlace" hidden></div>
+          <div id="d-diferencia" class="ltr-enlace-saldo" hidden></div>
+          <a id="d-ver-pagos" class="saldo-enlace" href="#s-pagos" hidden>Ver pagos</a>
         </section>
       </div>
       <section id="s-desglose" class="desglose" hidden>
@@ -105,10 +109,20 @@ const { id } = Astro.params;
         <div id="desglose-lineas"></div>
         <p id="desglose-nota" class="muted nota" hidden></p>
       </section>
+      <section id="s-reembolsos" class="pagos" hidden>
+        <h2>Reembolsos de Stripe por asignar</h2>
+        <p class="muted nota">
+          Se devolvieron desde Stripe y falta indicar de qué traslado son. Asignarlos no mueve dinero: solo actualiza el saldo.
+        </p>
+        <div id="re-lista"></div>
+        <p id="re-error" class="cons-error" role="alert" hidden></p>
+      </section>
       <section id="s-pagos" class="pagos" hidden>
         <h2>Pagos</h2>
         <div id="pg-resumen"></div>
+        <div id="pg-compensar" class="pg-aviso" hidden></div>
         <p id="pg-aviso" class="pg-aviso" hidden></p>
+        <div id="pg-enlace-fallo" class="pg-aviso" role="alert" hidden></div>
         <div id="pg-lista"></div>
         <form
           id="pg-form"
@@ -118,6 +132,21 @@ const { id } = Astro.params;
         >
           <h3>Registrar cobro</h3>
           <div class="pg-campos">
+            <label id="pg-traslado-caja" hidden>
+              Se aplica a
+              <select id="pg-traslado"></select>
+            </label>
+            <label>
+              Concepto
+              <select id="pg-concepto">
+                <option value="">Según el monto</option>
+                <option value="total">Pago completo</option>
+                <option value="anticipo">Anticipo</option>
+                <option value="saldo">Saldo</option>
+                <option value="diferencia">Diferencia de precio</option>
+                <option value="otro">Otro</option>
+              </select>
+            </label>
             <label>
               Método
               <select id="pg-metodo">
@@ -262,8 +291,12 @@ const { id } = Astro.params;
             <option value="nueva">Nueva</option>
             <option value="confirmada">Confirmada</option>
             <option value="completada">Completada</option>
-            <option value="cancelada">Cancelada</option>
+            <option value="cancelada" disabled>Cancelada</option>
           </select>
+          <p class="muted nota">
+            Para cancelar o reactivar usa los botones de Acciones: así se
+            registra qué pasa con lo cobrado.
+          </p>
         </div>
 
         <div class="editar__acciones">
@@ -616,6 +649,17 @@ const { id } = Astro.params;
     font-family: var(--font-body);
     font-size: 0.9rem;
   }
+  .dlg :global(.dlg__pagos) {
+    list-style: none;
+    margin: 14px 0 0;
+    padding: 0;
+    font-size: 0.86rem;
+  }
+  .dlg :global(.dlg__pagos li) {
+    padding: 6px 0;
+    border-bottom: 1px solid var(--border);
+    overflow-wrap: anywhere;
+  }
   .dlg__botones {
     display: flex;
     justify-content: flex-end;
@@ -885,6 +929,35 @@ const { id } = Astro.params;
     color: var(--error);
     font-weight: 600;
   }
+  .saldo {
+    margin-top: 16px;
+    padding: 12px 14px;
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    font-size: 0.9rem;
+  }
+  .saldo :global(div) {
+    display: flex;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 3px 0;
+  }
+  .saldo :global(p) {
+    margin: 8px 0 0;
+    font-weight: 600;
+  }
+  .saldo :global(p[data-tono="debe"]) {
+    color: var(--error);
+  }
+  .saldo :global(p[data-tono="favor"]) {
+    color: var(--accent);
+  }
+  .saldo-enlace {
+    display: inline-block;
+    margin-top: 8px;
+    font-size: 0.85rem;
+    color: var(--accent);
+  }
   .pg-aviso {
     background: var(--surface);
     border: 1px solid var(--border);
@@ -973,7 +1046,48 @@ const { id } = Astro.params;
     font-weight: 600;
     cursor: pointer;
   }
+  .pg-aviso :global(button),
+  .pagos :global(.re-fila button) {
+    background: transparent;
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    color: var(--text);
+    padding: 6px 12px;
+    margin-top: 8px;
+    cursor: pointer;
+  }
+  .pg-aviso[hidden] {
+    display: none;
+  }
+  .pagos :global(.re-fila) {
+    display: flex;
+    gap: 10px;
+    flex-wrap: wrap;
+    align-items: center;
+    padding: 10px 0;
+    border-bottom: 1px solid var(--border);
+    font-size: 0.88rem;
+  }
+  .pagos :global(.re-fila > span) {
+    flex: 1 1 100%;
+  }
+  .pagos :global(.re-fila select),
+  .pagos :global(.re-fila input) {
+    padding: 7px 10px;
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    background: var(--surface);
+    color: var(--text);
+    font: inherit;
+  }
+  .pagos :global(.re-fila input) {
+    width: 110px;
+  }
+  .pagos :global(.re-fila button) {
+    margin-top: 0;
+  }
   .pagos :global(.pg-acc) {
+    grid-column: 1 / -1; /* los botones van debajo: si no, aplastan el texto */
     display: flex;
     gap: 6px;
     flex-wrap: wrap;
@@ -1047,6 +1161,7 @@ const { id } = Astro.params;
     TIPO_VIAJE_LABELS,
     VEHICULO_LABELS,
     ESTADO_PAGO_LABELS,
+    CONCEPTO_LABELS,
     FUENTE_LABELS,
     CAMPO_LABELS,
     ORIGEN_ITEM_LABELS,
@@ -1054,6 +1169,20 @@ const { id } = Astro.params;
     formatearHora,
   } from "../../lib/labels";
   import { confirmarGuardado } from "../../lib/aviso";
+  import {
+    abrirVentanaEnlace,
+    cancelarEnlace,
+    cuandoVence,
+    enlaceDePago,
+    pintarEnlaceSaldo,
+    type Enlace,
+  } from "../../lib/enlace-pago";
+  import {
+    fraseDiferencia,
+    pintarSaldo,
+    textoDiferencia,
+    type Saldo,
+  } from "../../lib/saldo";
   import { TARIFAS, textoBebidas, textoSillas } from "../../lib/traslado";
 
   const root = document.querySelector<HTMLDivElement>("#detalle-root")!;
@@ -1084,7 +1213,7 @@ const { id } = Astro.params;
       return;
     }
 
-    const { reserva: r, hermanos, pagado_completo } = await res.json();
+    const { reserva: r, hermanos, saldo, pagado_completo } = await res.json();
     pagadoCompleto = pagado_completo === true;
     pintarMotivos();
 
@@ -1147,8 +1276,11 @@ const { id } = Astro.params;
     el("#d-estado-pago").textContent =
       ESTADO_PAGO_LABELS[r.estado_pago] ?? r.estado_pago;
     el("#d-cupon").textContent = r.cupon_codigo ?? "—";
+    pintarSaldo(el("#d-saldo"), saldo);
 
-    (document.querySelector("#e-estado") as HTMLSelectElement).value = r.estado;
+    const selEstado = document.querySelector("#e-estado") as HTMLSelectElement;
+    selEstado.value = r.estado;
+    selEstado.disabled = r.estado === "cancelada";
     (document.querySelector("#e-notas") as HTMLTextAreaElement).value =
       r.notas ?? "";
     (document.querySelector("#e-notas-chofer") as HTMLTextAreaElement).value =
@@ -1391,6 +1523,8 @@ const { id } = Astro.params;
     proveedor: string | null;
     origen: string;
     estado: string;
+    concepto: string | null;
+    reparto: string | null; // "código: monto · código: monto"
     monto: number;
     moneda: string;
     monto_recibido: number | null;
@@ -1398,22 +1532,19 @@ const { id } = Astro.params;
     referencia: string | null;
     created_at: string;
     registrado_por: string | null;
-    enlace: string | null;
+    enlace: string | null; // solo si está pendiente
+    vence: string | null;
+    nota: string | null;
+    concepto_enlace?: string;
   };
   let pagosInfo: any = null;
-  let enlaceEnfocado = false;
+  let enlaceAtendido = false;
   const ETIQ_METODO_PAGO: Record<string, string> = {
     stripe: "Stripe",
     paypal: "PayPal",
     efectivo: "Efectivo",
     terminal: "Terminal",
     transferencia: "Transferencia",
-  };
-  const ETIQ_TIPO_PAGO: Record<string, string> = {
-    total: "Pago completo",
-    anticipo: "Anticipo",
-    saldo: "Saldo",
-    extra: "Extra",
   };
 
   function lineaPago(txt: string, valor: string, extra = "") {
@@ -1452,33 +1583,71 @@ const { id } = Astro.params;
         : "";
     const estadoTxt =
       p.estado === "pendiente"
-        ? " · Pendiente de pago"
+        ? ` · Pendiente de pago${p.vence ? ` · vence ${cuandoVence(p.vence)}` : ""}`
         : p.estado === "vencido"
           ? " · Vencido"
           : "";
+    // Se pagó cuando el enlace ya no estaba vigente: el dinero entró y hay que revisarlo.
+    const tarde = /Cobro recibido en un enlace (vencido|cancelado)/.exec(p.nota ?? "")?.[0];
+    // Con varios traslados, a cuáles cubrió (los pagos antiguos no lo tienen guardado).
+    const varios = pagosInfo.traslados.length > 1;
+    const repartoTxt =
+      !varios || p.estado !== "confirmado"
+        ? ""
+        : !p.reparto
+          ? " · se reparte según el precio actual"
+          : p.reparto.includes(" · ")
+            ? ` · repartido: ${p.reparto
+                .split(" · ")
+                .map((x) => x.split(": "))
+                .map(([cod, n]) => `${cod} ${formatearMonto(Number(n), p.moneda)}`)
+                .join(", ")}`
+            : ` · para ${p.reparto.split(":")[0]}`;
+    const concepto = p.concepto ?? p.tipo;
     b.textContent =
-      `${ETIQ_TIPO_PAGO[p.tipo] ?? p.tipo} · ${ETIQ_METODO_PAGO[p.metodo] ?? p.metodo}` +
+      `${CONCEPTO_LABELS[concepto] ?? concepto} · ${ETIQ_METODO_PAGO[p.metodo] ?? p.metodo}` +
       `${p.origen === "enlace_crm" ? " (enlace)" : ""}${p.proveedor === "otro" ? " (otro proveedor)" : ""}` +
-      `${p.reserva_id !== Number(id) ? ` · ${p.codigo}` : ""}${otraMoneda}${estadoTxt}` +
-      `${p.registrado_por ? ` · ${p.registrado_por}` : ""}${p.estado === "confirmado" && p.referencia ? ` · ${p.referencia}` : ""}`;
+      `${!repartoTxt && p.reserva_id !== Number(id) ? ` · ${p.codigo}` : ""}${repartoTxt}${otraMoneda}${estadoTxt}` +
+      `${p.registrado_por ? ` · ${p.registrado_por}` : ""}${p.estado === "confirmado" && p.referencia ? ` · ${p.referencia}` : ""}` +
+      (tarde ? ` · ⚠ ${tarde}` : "");
     const m = document.createElement("span");
     m.textContent = formatearMonto(p.monto, p.moneda);
     f.append(a, b, m);
 
+    const acc = document.createElement("span");
+    acc.className = "pg-acc";
+    const boton = (
+      txt: string,
+      fn: (x: HTMLButtonElement) => void | Promise<void>,
+    ) => {
+      const x = document.createElement("button");
+      x.type = "button";
+      x.textContent = txt;
+      x.addEventListener("click", () => fn(x));
+      acc.append(x);
+    };
+    // Por si el aviso de Stripe no llegó. También sirve en uno vencido que se alcanzó a pagar.
+    const botonVerificar = () =>
+      boton("Verificar pago", async (x) => {
+        x.disabled = true;
+        x.textContent = "Verificando…";
+        const { res, data } = await llamarOp("POST", `/reservas/${id}/pagos/${p.id}/verificar`, {});
+        x.disabled = false;
+        x.textContent = "Verificar pago";
+        if (!res || !res.ok) return alert(data.error ?? "No se pudo verificar el pago.");
+        alert(
+          data.resultado === "confirmado"
+            ? "Stripe confirma el pago: quedó registrado."
+            : data.resultado === "ya_confirmado"
+              ? "El pago ya estaba registrado."
+              : "Stripe todavía no registra el pago de este enlace.",
+        );
+        if (data.resultado !== "sin_pago") await cargar();
+      });
+    const puedeRegistrar = !!pagosInfo.puede_registrar;
     if (p.estado === "pendiente" && p.enlace) {
       const url = p.enlace;
-      const acc = document.createElement("span");
-      acc.className = "pg-acc";
-      const boton = (
-        txt: string,
-        fn: (x: HTMLButtonElement) => void | Promise<void>,
-      ) => {
-        const x = document.createElement("button");
-        x.type = "button";
-        x.textContent = txt;
-        x.addEventListener("click", () => fn(x));
-        acc.append(x);
-      };
+      boton("Ver", () => abrirVentanaEnlace(enlaceDePago(p), id!, () => void cargar()));
       boton("Copiar", async (x) => {
         try {
           await navigator.clipboard.writeText(url);
@@ -1503,20 +1672,16 @@ const { id } = Astro.params;
           "_blank",
         );
       });
-      boton("Cancelar", async () => {
-        if (!confirm("¿Cancelar este enlace? El cliente ya no podrá usarlo."))
-          return;
-        const { res, data } = await llamarOp(
-          "POST",
-          `/reservas/${id}/pagos/${p.id}/cancelar-enlace`,
-          {},
-        );
-        if (!res || !res.ok) {
-          alert(data.error ?? "No se pudo cancelar el enlace.");
-          return void (await cargar());
-        }
-        await cargar();
-      });
+      if (puedeRegistrar) {
+        botonVerificar();
+        boton("Cancelar", async () => {
+          await cancelarEnlace(id!, p.id);
+          await cargar();
+        });
+      }
+      f.append(acc);
+    } else if (p.origen === "enlace_crm" && p.estado === "vencido" && puedeRegistrar) {
+      botonVerificar();
       f.append(acc);
     } else if (
       p.origen === "manual" &&
@@ -1555,14 +1720,220 @@ const { id } = Astro.params;
         : (Math.round(((rec * t[mrec]) / t[mres]) * 100) / 100).toFixed(2);
   }
 
+  /** Lo que corresponde cobrar del traslado elegido, o de toda la reserva (ya descontado lo que haya a favor). */
+  function debeElegido(): number {
+    const t = Number((el("#pg-traslado") as HTMLSelectElement).value);
+    const s = (pagosInfo.traslados as Saldo[]).find((x) => x.id === t);
+    return (s ?? pagosInfo.resumen).sugerido;
+  }
+
+  function pintarTrasladosPago() {
+    const lista = pagosInfo.traslados as (Saldo & { tramo_indice: number | null })[];
+    const sel = el("#pg-traslado") as HTMLSelectElement;
+    const antes = sel.value;
+    el("#pg-traslado-caja").hidden = lista.length < 2;
+    sel.replaceChildren(new Option("Repartir entre los traslados", ""));
+    if (lista.length > 1)
+      for (const t of lista)
+        if (t.por_cobrar > 0.005)
+          sel.append(
+            new Option(
+              `${t.tramo_indice ?? ""} · ${t.codigo} · debe ${formatearMonto(t.por_cobrar, t.moneda)}` +
+                (t.sugerido < t.por_cobrar - 0.005
+                  ? ` · corresponde cobrar ${formatearMonto(t.sugerido, t.moneda)}`
+                  : ""),
+              String(t.id),
+            ),
+          );
+    sel.value = antes;
+    if (sel.selectedIndex < 0) sel.value = "";
+  }
+
+  /** "Compensar entre traslados": solo cuando ya no queda nada que cobrar. */
+  function pintarCompensar() {
+    const s = pagosInfo.resumen;
+    const caja = el("#pg-compensar");
+    caja.hidden = !(s.compensable > 0);
+    if (caja.hidden) return;
+    const t = document.createElement("div");
+    t.textContent =
+      `No hay nada que cobrar: ${formatearMonto(s.compensable, s.moneda)} a favor en un traslado cubren lo que falta en otro.` +
+      (esAdmin(usuario) ? "" : " Un administrador puede compensarlo.");
+    caja.replaceChildren(t);
+    if (!esAdmin(usuario)) return;
+    const b = document.createElement("button");
+    b.type = "button";
+    b.textContent = "Compensar entre traslados";
+    b.addEventListener("click", async () => {
+      b.disabled = true;
+      const { res, data } = await llamarOp("POST", `/reservas/${id}/pagos/compensar`, {});
+      b.disabled = false;
+      if (!res || !res.ok) return alert(data.error ?? "No se pudo compensar.");
+      await cargar();
+    });
+    caja.append(b);
+  }
+
+  /** Reembolsos hechos en Stripe sin traslado. Se pueden asignar en partes; solo un administrador. */
+  function pintarReembolsos() {
+    const lista = (pagosInfo.reembolsos_stripe ?? []) as {
+      id: number;
+      cobro: string;
+      por_asignar: number;
+      moneda: string;
+      created_at: string;
+    }[];
+    el("#s-reembolsos").hidden = !lista.length;
+    const error = (t: string) => {
+      el("#re-error").textContent = t;
+      el("#re-error").hidden = !t;
+    };
+    error("");
+    el("#re-lista").replaceChildren(
+      ...lista.map((r) => {
+        const f = document.createElement("div");
+        f.className = "re-fila";
+        const t = document.createElement("span");
+        t.textContent = `${formatearMonto(r.por_asignar, r.moneda)} · ${cuandoCancun(r.created_at)} · ${r.cobro}`;
+        f.append(t);
+        if (!esAdmin(usuario)) {
+          t.textContent += " · Lo asigna un administrador";
+          return f;
+        }
+        const sel = document.createElement("select");
+        sel.setAttribute("aria-label", "Traslado");
+        const topes = new Map<string, number>();
+        for (const x of pagosInfo.traslados as Saldo[]) {
+          const tope = Math.round((x.cobrado + x.retenido) * 100) / 100;
+          if (tope <= 0) continue;
+          topes.set(String(x.id), tope);
+          sel.append(new Option(`${x.codigo} · cobrado ${formatearMonto(tope, x.moneda)}`, String(x.id)));
+        }
+        const monto = document.createElement("input");
+        monto.type = "number";
+        monto.step = "0.01";
+        monto.min = "0";
+        monto.setAttribute("aria-label", "Monto a asignar");
+        const proponer = () =>
+          (monto.value = String(Math.min(r.por_asignar, topes.get(sel.value) ?? r.por_asignar)));
+        sel.addEventListener("change", proponer);
+        proponer();
+        const enviar = async (b: HTMLButtonElement, ruta: string, cuerpo: unknown) => {
+          b.disabled = true;
+          error("");
+          const { res, data } = await llamarOp("POST", `/reservas/${id}/reembolsos-stripe/${r.id}/${ruta}`, cuerpo);
+          b.disabled = false;
+          if (!res || !res.ok) return error(data.error ?? "No se pudo guardar.");
+          await cargar();
+        };
+        const asignar = document.createElement("button");
+        asignar.type = "button";
+        asignar.textContent = "Asignar a un traslado";
+        asignar.disabled = !topes.size;
+        asignar.addEventListener("click", () =>
+          enviar(asignar, "asignar", { reserva_id: Number(sel.value), monto: Number(monto.value) }),
+        );
+        const descartar = document.createElement("button");
+        descartar.type = "button";
+        descartar.textContent = "Ya estaba registrado";
+        descartar.addEventListener("click", () => {
+          const motivo = prompt("¿Por qué no hace falta asignarlo? (por ejemplo: ya se registró al cancelar)");
+          if (motivo) void enviar(descartar, "descartar", { motivo });
+        });
+        if (topes.size) f.append(sel, monto);
+        f.append(asignar, descartar);
+        return f;
+      }),
+    );
+  }
+
+  /** En la tarjeta de saldo: devolver lo que sobra (administrador) o registrar a mano el cobro de lo que falta. */
+  function pintarDiferencia() {
+    const caja = el("#d-diferencia");
+    const t = (pagosInfo.traslados as Saldo[]).find((x) => x.id === Number(id));
+    const boton = (texto: string, fn: () => void) => {
+      const b = document.createElement("button");
+      b.type = "button";
+      b.textContent = texto;
+      b.addEventListener("click", fn);
+      caja.append(b);
+    };
+    caja.replaceChildren();
+    if (pagosInfo.devolucion) boton("Devolver diferencia", abrirDevolucion);
+    if (t && !el("#s-pagos").hidden && pagosInfo.puede_registrar && t.sugerido > 0.005)
+      boton("Registrar cobro de la diferencia", () => rellenarCobro(t));
+    caja.hidden = !caja.children.length;
+  }
+
+  /** Deja «Registrar cobro» listo para cobrar la diferencia de este traslado; falta elegir el método y guardar. */
+  function rellenarCobro(t: Saldo) {
+    (el("#pg-concepto") as HTMLSelectElement).value = "diferencia";
+    // Con un solo traslado la lista está oculta y vacía: la API usa el que está abierto.
+    const sel = el("#pg-traslado") as HTMLSelectElement;
+    sel.value = String(t.id);
+    if (sel.selectedIndex < 0) sel.value = "";
+    (el("#pg-moneda-rec") as HTMLSelectElement).value = t.moneda;
+    (el("#pg-recibido") as HTMLInputElement).value = String(t.sugerido);
+    equivalentePago();
+    el("#pg-form").scrollIntoView({ behavior: "smooth", block: "center" });
+    el("#pg-metodo").focus({ preventScroll: true });
+  }
+
+  /** Genera un enlace general y abre su ventana. Devuelve el motivo si no se pudo. */
+  async function generarEnlace(monto: number, nota = ""): Promise<string | null> {
+    const { res, data } = await llamarOp("POST", `/reservas/${id}/pagos/enlace`, { monto, nota });
+    if (!res) return "Sin conexión. Intenta de nuevo.";
+    if (!res.ok) return data.error ?? "No se pudo generar el enlace.";
+    abrirVentanaEnlace(data as Enlace, id!, () => void cargar());
+    return null;
+  }
+
+  /** ?enlace=1 (desde Nueva reserva): abre el enlace pendiente o, si no se pudo crear, dice por qué y deja reintentar. */
+  function atenderEnlaceNuevo(puedeEnlace: boolean) {
+    if (enlaceAtendido || new URLSearchParams(location.search).get("enlace") !== "1") return;
+    enlaceAtendido = true;
+    history.replaceState(null, "", location.pathname + location.hash);
+    const clave = `enlace-error-${id}`;
+    const motivo = sessionStorage.getItem(clave);
+    sessionStorage.removeItem(clave);
+    const p = (pagosInfo.pagos as Pago[]).find((x) => x.estado === "pendiente" && x.enlace);
+    if (p) return abrirVentanaEnlace(enlaceDePago(p), id!, () => void cargar());
+    if (!puedeEnlace) return;
+    const caja = el("#pg-enlace-fallo");
+    const t = document.createElement("div");
+    const mostrar = (m: string | null) =>
+      (t.textContent = m
+        ? `No se pudo generar el enlace de pago: ${m}`
+        : "Esta reserva todavía no tiene un enlace de pago.");
+    mostrar(motivo);
+    const b = document.createElement("button");
+    b.type = "button";
+    b.textContent = motivo ? "Reintentar" : "Generar enlace";
+    b.addEventListener("click", async () => {
+      b.disabled = true;
+      const fallo = await generarEnlace(pagosInfo.resumen.sugerido);
+      b.disabled = false;
+      if (fallo) {
+        mostrar(fallo);
+        b.textContent = "Reintentar";
+        return;
+      }
+      caja.hidden = true;
+      await cargar();
+    });
+    caja.replaceChildren(t, b);
+    caja.hidden = false;
+    caja.scrollIntoView({ behavior: "smooth", block: "center" });
+  }
+
+  let pagosEnfocado = false;
   async function cargarPagos() {
     const sec = el("#s-pagos");
     const r = reservaActual;
-    sec.hidden = !(
-      r.es_venta === 1 &&
-      ["nueva", "confirmada", "completada"].includes(r.estado)
-    );
-    if (sec.hidden) return;
+    el("#d-ver-pagos").hidden = true;
+    const vendida = ["nueva", "confirmada", "completada"].includes(r.estado);
+    sec.hidden = !(r.es_venta === 1 && vendida);
+    if (r.es_venta !== 1) return;
     const { res, data } = await llamarOp("GET", `/reservas/${id}/pagos`);
     if (!res || !res.ok) {
       sec.hidden = true;
@@ -1570,6 +1941,20 @@ const { id } = Astro.params;
     }
     pagosInfo = data;
     const s = data.resumen;
+    pintarReembolsos(); // también en una reserva cancelada
+    pintarEnlaceSaldo(el("#d-enlace"), {
+      reservaId: Number(id),
+      datos: data,
+      admin: esAdmin(usuario),
+      alCambiar: () => void cargar(),
+    });
+    pintarDiferencia();
+    if (location.hash === "#s-reembolsos" && !pagosEnfocado) {
+      pagosEnfocado = true;
+      el("#s-reembolsos").scrollIntoView({ behavior: "smooth", block: "start" });
+    }
+    if (sec.hidden) return;
+    el("#d-ver-pagos").hidden = false;
 
     const caja = el("#pg-resumen");
     caja.replaceChildren(
@@ -1588,14 +1973,31 @@ const { id } = Astro.params;
         ),
       );
     caja.append(
-      s.saldo < -0.005
-        ? lineaPago("Pagado de más", formatearMonto(-s.saldo, s.moneda))
-        : lineaPago(
-            "Saldo por cobrar",
-            formatearMonto(Math.max(s.saldo, 0), s.moneda),
-            s.saldo > 0.005 ? "pg-linea--debe" : "",
-          ),
+      lineaPago(
+        "Saldo por cobrar",
+        formatearMonto(s.por_cobrar, s.moneda),
+        s.por_cobrar > 0.005 ? "pg-linea--debe" : "",
+      ),
     );
+    // Lo que sobra en un traslado no paga otro hasta compensarlo: se informa aparte.
+    if (s.a_favor > 0.005)
+      caja.append(
+        lineaPago("A favor del cliente", formatearMonto(s.a_favor, s.moneda)),
+      );
+    if (s.sugerido > 0.005 && s.sugerido < s.por_cobrar - 0.005)
+      caja.append(
+        lineaPago(
+          "Corresponde cobrar (descontado lo que hay a favor)",
+          formatearMonto(s.sugerido, s.moneda),
+          "pg-linea--debe",
+        ),
+      );
+    pintarCompensar();
+    if (data.traslados.length > 1)
+      for (const t of data.traslados as Saldo[])
+        if (t.estado !== "cancelada")
+          caja.append(lineaPago(`↳ ${t.codigo}`, textoDiferencia(t)));
+    pintarTrasladosPago();
 
     const aviso = el("#pg-aviso");
     aviso.hidden = !data.recomienda_anticipo;
@@ -1627,28 +2029,21 @@ const { id } = Astro.params;
     const lista = el("#pg-lista");
     lista.replaceChildren(...(data.pagos as Pago[]).map(filaPago));
 
-    el("#pg-form").hidden = !(data.puede_registrar && s.saldo > 0.005);
-    const puedeEnlace = data.puede_registrar && s.saldo > 0.005;
+    const puedeEnlace = data.puede_registrar && s.sugerido > 0.005;
+    el("#pg-form").hidden = !puedeEnlace;
     el("#pg-enlace-caja").hidden = !puedeEnlace;
     const montoEnlace = el("#pg-enlace-monto") as HTMLInputElement;
     if (puedeEnlace && !montoEnlace.value)
       montoEnlace.value = String(
         data.recomienda_anticipo
           ? data.anticipo.sugerido
-          : Math.max(s.saldo, 0),
+          : s.sugerido,
       );
-    if (
-      puedeEnlace &&
-      !enlaceEnfocado &&
-      new URLSearchParams(location.search).get("enlace") === "1"
-    ) {
-      enlaceEnfocado = true;
-      el("#pg-enlace-caja").scrollIntoView({
-        behavior: "smooth",
-        block: "center",
-      });
-      montoEnlace.focus();
+    if (!pagosEnfocado && location.hash === "#s-pagos") {
+      pagosEnfocado = true; // la sección se muestra al terminar de cargar
+      sec.scrollIntoView({ behavior: "smooth", block: "start" });
     }
+    atenderEnlaceNuevo(puedeEnlace);
     el("#pg-moneda-res").textContent = s.moneda;
     (el("#pg-moneda-rec") as HTMLSelectElement).value = s.moneda;
     equivalentePago();
@@ -1658,14 +2053,20 @@ const { id } = Astro.params;
     el("#pg-prov-caja").hidden =
       (el("#pg-metodo") as HTMLSelectElement).value !== "terminal";
   });
+  // Una diferencia de precio es de un solo traslado: si se está repartiendo, se propone el que esté abierto.
+  el("#pg-concepto").addEventListener("change", () => {
+    const sel = el("#pg-traslado") as HTMLSelectElement;
+    if ((el("#pg-concepto") as HTMLSelectElement).value !== "diferencia" || sel.value)
+      return;
+    sel.value = String(id);
+    if (sel.selectedIndex < 0) sel.selectedIndex = Math.min(1, sel.options.length - 1);
+  });
   el("#pg-recibido").addEventListener("input", equivalentePago);
   el("#pg-moneda-rec").addEventListener("change", equivalentePago);
   el("#pg-saldo").addEventListener("click", () => {
     const s = pagosInfo.resumen;
     (el("#pg-moneda-rec") as HTMLSelectElement).value = s.moneda;
-    (el("#pg-recibido") as HTMLInputElement).value = String(
-      Math.max(s.saldo, 0),
-    );
+    (el("#pg-recibido") as HTMLInputElement).value = String(debeElegido());
     equivalentePago();
   });
   el("#pg-form").addEventListener("submit", async (e) => {
@@ -1680,6 +2081,8 @@ const { id } = Astro.params;
       moneda_recibida: mrec,
       referencia: (el("#pg-ref") as HTMLInputElement).value,
       nota: (el("#pg-nota") as HTMLInputElement).value,
+      concepto: (el("#pg-concepto") as HTMLSelectElement).value,
+      traslado_id: Number((el("#pg-traslado") as HTMLSelectElement).value) || null,
     };
     if (mrec !== s.moneda)
       cuerpo.monto = Number((el("#pg-equiv") as HTMLInputElement).value);
@@ -1699,11 +2102,13 @@ const { id } = Astro.params;
     (el("#pg-recibido") as HTMLInputElement).value = "";
     (el("#pg-ref") as HTMLInputElement).value = "";
     (el("#pg-nota") as HTMLInputElement).value = "";
+    (el("#pg-concepto") as HTMLSelectElement).value = "";
+    (el("#pg-traslado") as HTMLSelectElement).value = "";
     await cargar();
   });
   el("#pg-enlace-saldo").addEventListener("click", () => {
     (el("#pg-enlace-monto") as HTMLInputElement).value = String(
-      Math.max(pagosInfo.resumen.saldo, 0),
+      pagosInfo.resumen.sugerido,
     );
   });
   el("#pg-enlace-gen").addEventListener("click", async () => {
@@ -1711,16 +2116,16 @@ const { id } = Astro.params;
     er.hidden = true;
     const monto = Number((el("#pg-enlace-monto") as HTMLInputElement).value);
     const nota = (el("#pg-enlace-nota") as HTMLInputElement).value;
-    const { res, data } = await llamarOp(
-      "POST",
-      `/reservas/${id}/pagos/enlace`,
-      { monto, nota },
-    );
-    if (!res || !res.ok) {
-      er.textContent = data.error ?? "No se pudo generar el enlace.";
+    const b = el("#pg-enlace-gen") as HTMLButtonElement;
+    b.disabled = true;
+    const fallo = await generarEnlace(monto, nota);
+    b.disabled = false;
+    if (fallo) {
+      er.textContent = fallo;
       er.hidden = false;
       return;
     }
+    el("#pg-enlace-fallo").hidden = true;
     (el("#pg-enlace-monto") as HTMLInputElement).value = "";
     (el("#pg-enlace-nota") as HTMLInputElement).value = "";
     await cargar();
@@ -2150,11 +2555,16 @@ const { id } = Astro.params;
       x.style.display = pideMotivo() ? "" : "none";
   }
   // Un consumible cambia el monto: la reserva puede dejar de estar pagada por completo (o volver a estarlo).
-  async function refrescarCandado() {
+  // Devuelve la frase con lo que falta cobrar o queda a favor.
+  async function refrescarCandado(): Promise<string> {
     const { res, data } = await llamarOp("GET", `/reservas/${id}`);
-    if (!res || !res.ok) return;
+    if (!res || !res.ok) return "";
     pagadoCompleto = data.pagado_completo === true;
     pintarMotivos();
+    pintarSaldo(el("#d-saldo"), data.saldo);
+    el("#d-estado-pago").textContent =
+      ESTADO_PAGO_LABELS[data.reserva.estado_pago] ?? data.reserva.estado_pago;
+    return data.saldo ? fraseDiferencia(data.saldo) : "";
   }
   const motivoConsumible = () => {
     const m = (document.querySelector("#cons-motivo") as HTMLInputElement).value;
@@ -2249,6 +2659,7 @@ const { id } = Astro.params;
   let accionActual: Accion | null = null;
   let accionId = Number(id);
   let forzarCompletar = false;
+  let enviarDlg: (() => Promise<void>) | null = null; // el diálogo se usa para otra cosa que una acción
 
   function pintarAcciones() {
     const caja = el("#acciones-botones");
@@ -2297,14 +2708,162 @@ const { id } = Astro.params;
     return i;
   }
 
+  function limpiarDlg() {
+    enviarDlg = null;
+    dlgCampos.replaceChildren();
+    dlgError.hidden = true;
+    dlgOk.hidden = false;
+    dlgOk.disabled = false;
+    dlgOk.textContent = "Continuar";
+    el("#dlg-volver").textContent = "Volver";
+  }
+
+  type PagoDevuelto = { referencia: string; monto: number; estado: string; refund_id: string | null };
+
+  /** "Devolver diferencia": Stripe hasta donde se pueda y el resto a mano. Los límites los valida la API. */
+  function abrirDevolucion() {
+    const d = pagosInfo.devolucion as {
+      moneda: string;
+      maximo: number;
+      stripe: number;
+      stripe_minimo: number;
+      bajo_minimo: boolean;
+      concepto: string;
+      por_cobrar_otros: number;
+      compensable: number;
+    };
+    const dinero = (n: number) => formatearMonto(n, d.moneda);
+    const r2 = (n: number) => Math.round(n * 100) / 100;
+    limpiarDlg();
+    el("#dlg-titulo").textContent = "Devolver diferencia";
+    el("#dlg-texto").textContent = `Se registrará como «${d.concepto}». Se devuelve completo, sin retención.`;
+    if (d.por_cobrar_otros > 0.005) {
+      const a = document.createElement("p");
+      a.className = "pg-aviso";
+      a.textContent =
+        `Hay ${dinero(d.por_cobrar_otros)} por cobrar en otro traslado: puedes compensar antes de devolver.` +
+        (d.compensable > 0 ? "" : " Se compensa solo al cobrar lo que falta.");
+      dlgCampos.append(a);
+    }
+    const numero = (etiqueta: string, clave: string, maximo: number) => {
+      const i = campoDlg(etiqueta, inputDlg(clave, "number"));
+      i.max = String(maximo);
+      return i;
+    };
+    const monto = numero(`Monto a devolver (${d.moneda}) · máximo ${dinero(d.maximo)}`, "dv-monto", d.maximo);
+    const stripe = numero(
+      d.stripe > 0
+        ? `Por Stripe · máximo ${dinero(d.stripe)}`
+        : d.bajo_minimo
+          ? `Por Stripe · no disponible: su mínimo es ${dinero(d.stripe_minimo)}`
+          : "Por Stripe · este traslado no tiene pagos de Stripe por devolver",
+      "dv-stripe",
+      d.stripe,
+    );
+    stripe.disabled = !(d.stripe > 0);
+    const manual = numero("A mano · solo se registra; el dinero lo entregas tú", "dv-manual", d.maximo);
+    const metodo = campoDlg(
+      "¿Cómo se devuelve la parte a mano?",
+      selectDlg("dv-metodo", [
+        ["efectivo", "Efectivo"],
+        ["transferencia", "Transferencia"],
+        ["terminal", "Terminal"],
+      ]),
+    );
+    const nota = campoDlg("Nota (opcional)", inputDlg("dv-nota", "text"));
+    nota.maxLength = 200;
+
+    const ver = () => {
+      const hayManual = Number(manual.value) > 0;
+      metodo.parentElement!.hidden = !hayManual;
+      nota.parentElement!.hidden = !hayManual;
+      const total = r2(Number(stripe.value) + Number(manual.value));
+      dlgOk.textContent = `Devolver ${dinero(total)}`;
+      dlgOk.disabled = !(total > 0);
+    };
+    const proponer = () => {
+      const m = Number(monto.value) || 0;
+      const s = Math.min(d.stripe, m);
+      stripe.value = String(s < d.stripe_minimo ? 0 : s);
+      manual.value = String(r2(m - Number(stripe.value)));
+      ver();
+    };
+    monto.value = String(d.maximo);
+    proponer();
+    monto.addEventListener("input", proponer);
+    stripe.addEventListener("input", () => {
+      manual.value = String(Math.max(0, r2(Number(monto.value) - Number(stripe.value))));
+      ver();
+    });
+    manual.addEventListener("input", ver);
+
+    const resultado = document.createElement("ul");
+    resultado.className = "dlg__pagos";
+    const pintarResultado = (pagos: PagoDevuelto[], aMano: number) => {
+      const lineas = pagos.map((p) => {
+        const que = { devuelto: "✓ Devuelto", fallo: "✗ Falló", no_intentado: "— No se intentó" }[p.estado] ?? p.estado;
+        return `${que} · ${dinero(p.monto)} · Stripe · ${p.refund_id ?? p.referencia}`;
+      });
+      if (aMano > 0) lineas.push(`✓ Registrado a mano · ${dinero(aMano)}`);
+      resultado.replaceChildren(
+        ...lineas.map((t) => {
+          const li = document.createElement("li");
+          li.textContent = t;
+          return li;
+        }),
+      );
+      dlgCampos.append(resultado);
+    };
+    // Ya se movió dinero: el formulario deja de servir, solo queda ver el resultado y cerrar.
+    const terminar = async (pagos: PagoDevuelto[], aMano: number) => {
+      dlgCampos.replaceChildren();
+      pintarResultado(pagos, aMano);
+      dlgOk.hidden = true;
+      el("#dlg-volver").textContent = "Cerrar";
+      await cargar();
+    };
+
+    enviarDlg = async () => {
+      const s = r2(Number(stripe.value));
+      const a = r2(Number(manual.value));
+      const detalle = [
+        s > 0 ? `${dinero(s)} por Stripe (sale ahora mismo)` : "",
+        a > 0 ? `${dinero(a)} a mano (${metodo.selectedOptions[0].text.toLowerCase()})` : "",
+      ].filter(Boolean);
+      if (!confirm(`${d.concepto}\n\n${detalle.join("\n")}\n\n¿Confirmas la devolución?`)) return;
+      dlgError.hidden = true;
+      dlgOk.disabled = true;
+      dlgOk.textContent = "Procesando…";
+      const { res, data } = await llamarOp("POST", `/reservas/${id}/pagos/devolver-diferencia`, {
+        monto: Number(monto.value),
+        stripe: s,
+        manual: a,
+        metodo: a > 0 ? metodo.value : undefined,
+        nota: a > 0 ? nota.value : undefined,
+        a_favor: d.maximo,
+      });
+      if (res?.ok) {
+        el("#dlg-texto").textContent = `Se devolvieron ${dinero(data.devuelto)}.`;
+        return terminar(data.pagos, data.manual);
+      }
+      dlgError.textContent = data.error ?? "No se recibió respuesta. Actualiza la página antes de volver a intentarlo.";
+      dlgError.hidden = false;
+      // Salió una parte, o salió y no se pudo guardar: no se puede reenviar el mismo formulario.
+      if (data.parcial || res?.status === 500) {
+        el("#dlg-texto").textContent = "La devolución no se completó.";
+        return terminar(data.pagos ?? [], 0);
+      }
+      if (data.pagos?.length) pintarResultado(data.pagos, 0);
+      ver();
+    };
+    dlg.showModal();
+  }
+
   async function abrirAccion(a: Accion, leg?: any, todos = false) {
     const r = leg ?? reservaActual;
     accionId = r.id;
     accionActual = a;
-    dlgCampos.replaceChildren();
-    dlgError.hidden = true;
-    dlgOk.disabled = false;
-    dlgOk.textContent = "Continuar";
+    limpiarDlg();
     forzarCompletar = false;
     el("#dlg-titulo").textContent = a.texto;
     el("#dlg-texto").textContent = TEXTOS_ACCION[a.clave] ?? "";
@@ -2337,6 +2896,7 @@ const { id } = Astro.params;
       motivo.addEventListener("change", verOtro);
       verOtro();
 
+      let verReembolso = () => {};
       const venta =
         r.es_venta === 1 && !String(r.estado).startsWith("cotizacion");
       const pol = venta
@@ -2347,19 +2907,34 @@ const { id } = Astro.params;
             .catch(() => null)
         : null;
       // Hay algo que devolver si ese traslado tiene dinero cobrado (también con anticipo).
-      if (pol && Number(pol.base) > 0.005) {
+      const variosTr = hermanosActual.length > 1;
+      if (
+        pol &&
+        (Number(pol.base) > 0.005 ||
+          (variosTr && Number(pol.excedente_grupo) > 0.005))
+      ) {
         const admin = esAdmin(usuario);
-        const stripe = admin && Number(pol.stripe) > 0.005;
+        // `stripe`: lo que pagó este traslado; con «todos» cuenta lo de cada uno. La API aplica el tope exacto.
+        const stripe =
+          admin && Number(variosTr ? pol.stripe_grupo : pol.stripe) > 0.005;
         el("#dlg-texto").textContent =
           `Cobrado de este traslado: ${formatearMonto(pol.base, r.moneda)}.` +
+          (pol.excedente > 0.005
+            ? ` De eso, ${formatearMonto(pol.excedente, r.moneda)} pasan de su precio actual y se devuelven siempre completos; la política se aplica al resto.`
+            : "") +
           (pol.aplica
             ? ""
-            : ` Faltan menos de ${pol.horas_min} h para el servicio: por política no corresponde reembolso.`);
+            : ` Faltan menos de ${pol.horas_min} h para el servicio: por política no corresponde reembolso${pol.excedente > 0.005 ? " del resto" : ""}.`);
 
         const reemb = campoDlg(
           "Reembolso",
           selectDlg("dlg-reembolso", [
-            ["no", "No reembolsar (se conserva el pago)"],
+            [
+              "no",
+              pol.excedente > 0.005
+                ? `No reembolsar (solo lo cobrado de más: ${formatearMonto(pol.excedente, r.moneda)})`
+                : "No reembolsar (se conserva el pago)",
+            ],
             ["total", "Reembolso total (100% de lo cobrado)"],
             ["parcial", `Reembolso parcial (${pol.pct}% según política)`],
           ]),
@@ -2368,9 +2943,7 @@ const { id } = Astro.params;
           `Monto reembolsado (${r.moneda}) · con «todos los traslados» se calcula solo`,
           inputDlg("dlg-reembolso-monto", "number"),
         );
-        const sugerido = pol.aplica
-          ? (Math.round(Number(pol.base) * pol.pct) / 100).toFixed(2)
-          : "0.00";
+        const sugerido = Number(pol.sugerido).toFixed(2);
         monto.value = sugerido;
         monto.dataset.sugerido = sugerido;
         monto.disabled = !admin; // solo el administrador puede salirse de la política
@@ -2391,10 +2964,15 @@ const { id } = Astro.params;
         );
         const ver = () => {
           monto.parentElement!.hidden = reemb.value !== "parcial";
-          via.parentElement!.hidden = reemb.value === "no";
+          // Aunque se elija no reembolsar, lo cobrado de más sale: hay que decir cómo se devuelve.
+          const sobra =
+            valorDlg("dlg-alcance") === "todos"
+              ? pol.excedente_grupo
+              : pol.excedente;
+          via.parentElement!.hidden = reemb.value === "no" && !(sobra > 0.005);
         };
         reemb.addEventListener("change", ver);
-        ver();
+        verReembolso = ver;
       }
 
       if (hermanosActual.length > 1) {
@@ -2406,7 +2984,9 @@ const { id } = Astro.params;
           ]),
         );
         alc.value = todos ? "todos" : "tramo";
+        alc.addEventListener("change", () => verReembolso());
       }
+      verReembolso();
     }
     dlg.showModal();
   }
@@ -2424,6 +3004,7 @@ const { id } = Astro.params;
 
   dlgForm.addEventListener("submit", async (e) => {
     e.preventDefault();
+    if (enviarDlg) return enviarDlg();
     const a = accionActual!;
     const cuerpo: Record<string, unknown> = { accion: a.clave };
     if (existeDlg("dlg-monto")) cuerpo.monto = valorDlg("dlg-monto");
@@ -2445,7 +3026,8 @@ const { id } = Astro.params;
           cajaMonto.value !== (cajaMonto.dataset.sugerido ?? "")
             ? cajaMonto.value
             : "";
-        cuerpo.reembolso_via = valorDlg("dlg-via");
+        const via = document.querySelector("#dlg-via") as HTMLSelectElement;
+        cuerpo.reembolso_via = via.parentElement!.hidden ? "registro" : via.value;
       }
       if (existeDlg("dlg-alcance")) cuerpo.alcance = valorDlg("dlg-alcance");
     }
@@ -2578,16 +3160,16 @@ const { id } = Astro.params;
       limpiarMotivoConsumible();
 
       el("#d-monto").textContent = formatearMonto(data.monto, monedaReserva);
-      await Promise.all([
+      const [diferencia] = await Promise.all([
+        refrescarCandado(),
         cargarConsumibles(),
         cargarHistorial(),
         cargarPago(),
         cargarPagos(),
-        refrescarCandado(),
       ]);
       await confirmarGuardado({
         titulo: "Consumible agregado",
-        mensaje: `Se agregó a la reserva. El monto ahora es ${formatearMonto(data.monto, monedaReserva)}.`,
+        mensaje: `Se agregó a la reserva. El monto ahora es ${formatearMonto(data.monto, monedaReserva)}. ${diferencia}`.trim(),
         volverHref: "/reservas",
         volverTexto: "Volver a Reservas",
         seguirTexto: "Seguir en esta reserva",
@@ -2614,11 +3196,17 @@ const { id } = Astro.params;
     limpiarMotivoConsumible();
 
     el("#d-monto").textContent = formatearMonto(data.monto, monedaReserva);
-    await Promise.all([cargarConsumibles(), cargarHistorial(), cargarPago(), cargarPagos(), refrescarCandado()]);
+    const [diferencia] = await Promise.all([
+      refrescarCandado(),
+      cargarConsumibles(),
+      cargarHistorial(),
+      cargarPago(),
+      cargarPagos(),
+    ]);
     await confirmarGuardado({
       titulo: "Consumible quitado",
       mensaje: data.monto_ajustado
-        ? `Se descontó del monto. El monto ahora es ${formatearMonto(data.monto, monedaReserva)}.`
+        ? `Se descontó del monto. El monto ahora es ${formatearMonto(data.monto, monedaReserva)}. ${diferencia}`.trim()
         : "Se quitó de la reserva. El monto no cambió.",
       volverHref: "/reservas",
       volverTexto: "Volver a Reservas",
@@ -2648,7 +3236,8 @@ const { id } = Astro.params;
       body: JSON.stringify({
         notas,
         notas_chofer: notasChofer,
-        ...(esAdmin(usuario) ? { estado } : {}),
+        // Cancelada: el estado solo cambia con el botón Reactivar.
+        ...(esAdmin(usuario) && estado !== "cancelada" ? { estado } : {}),
       }),
     });
 

@@ -10,6 +10,7 @@ import { errorPassword, errorPasswordActual, passwordMin, VIGENCIA_PROVISIONAL }
 import { SQL_TOTAL_ADMINS, contarAdmins, esAdmin, esSuperadmin, maxAdmins, type Rol } from '../lib/roles';
 import { EMAIL_RE } from '../lib/config';
 import { registrarActividad } from '../lib/actividad';
+import { registrarCambioGoogle } from '../lib/google';
 
 export const usuariosRoutes = new Hono<{
   Bindings: Bindings;
@@ -36,12 +37,15 @@ type UsuarioFila = {
   password_expira_at: string | null;
   ultimo_acceso: string | null;
   created_at: string;
+  google: number;
 };
 
 async function cargarUsuario(db: D1Database, id: number) {
   const u = await db
     .prepare(
-      'SELECT id, nombre, email, rol, activo, debe_cambiar_password, password_expira_at, ultimo_acceso, created_at FROM usuario WHERE id = ?',
+      `SELECT id, nombre, email, rol, activo, debe_cambiar_password, password_expira_at, ultimo_acceso, created_at,
+              EXISTS (SELECT 1 FROM usuario_identidad WHERE usuario_id = usuario.id) AS google
+       FROM usuario WHERE id = ?`,
     )
     .bind(id)
     .first<UsuarioFila>();
@@ -111,7 +115,8 @@ usuariosRoutes.get('/actividad', requireAdmin(), async (c) => {
 usuariosRoutes.get('/', requireAdmin(), async (c) => {
   const { results } = await c.env.DB.prepare(
     `SELECT u.id, u.nombre, u.email, u.rol, u.activo, u.debe_cambiar_password, u.ultimo_acceso, u.created_at,
-            (SELECT GROUP_CONCAT(permiso) FROM usuario_permiso p WHERE p.usuario_id = u.id) AS permisos
+            (SELECT GROUP_CONCAT(permiso) FROM usuario_permiso p WHERE p.usuario_id = u.id) AS permisos,
+            EXISTS (SELECT 1 FROM usuario_identidad i WHERE i.usuario_id = u.id) AS google
      FROM usuario u
      ORDER BY CASE u.rol WHEN 'superadmin' THEN 0 WHEN 'admin' THEN 1 ELSE 2 END, u.activo DESC, u.nombre`,
   ).all<{ rol: Rol; permisos: string | null }>();
@@ -326,10 +331,20 @@ usuariosRoutes.patch('/:id', requireAdmin(), async (c) => {
   // Al desactivar o cambiar el correo se pierden las sesiones al instante.
   if (cierraSesiones) stmts.push(db.prepare('DELETE FROM sesion WHERE usuario_id = ?').bind(id));
   if (!stmts.length) return c.json({ status: 'ok', cambios: 0 });
+  // El vínculo con Google era para el correo anterior. Va al final para leer su resultado.
+  if (cambios.email) {
+    stmts.push(
+      db
+        .prepare('DELETE FROM usuario_identidad WHERE usuario_id = ?1 AND email_google != (SELECT email FROM usuario WHERE id = ?1)')
+        .bind(id),
+    );
+  }
 
+  let sinGoogle = false;
   try {
-    const [primero] = await db.batch(stmts);
-    if (asciende && !primero.meta.changes) return c.json({ error: errorTope(await contarAdmins(db)) }, 409);
+    const res = await db.batch(stmts);
+    sinGoogle = !!cambios.email && res[res.length - 1].meta.changes > 0;
+    if (asciende && !res[0].meta.changes) return c.json({ error: errorTope(await contarAdmins(db)) }, 409);
   } catch (e) {
     if (String(e).includes('UNIQUE')) return c.json({ error: 'Ese correo ya pertenece a otro usuario' }, 409);
     throw e;
@@ -346,7 +361,16 @@ usuariosRoutes.patch('/:id', requireAdmin(), async (c) => {
     entidadId: id,
     detalle: { usuario: actual.email, cambios },
   });
-  return c.json({ status: 'ok', cambios: Object.keys(cambios).length, sesiones_cerradas: cierraSesiones });
+  if (sinGoogle) {
+    const { nombre, email } = (await cargarUsuario(db, id))!;
+    registrarCambioGoogle(c, yo.id, { id, nombre, email }, 'google.desvinculado', 'Se cambió el correo del usuario');
+  }
+  return c.json({
+    status: 'ok',
+    cambios: Object.keys(cambios).length,
+    sesiones_cerradas: cierraSesiones,
+    google_desvinculado: sinGoogle,
+  });
 });
 
 // ── Restablecer contraseña (provisional: vence y la cambia en su primer acceso) ───
@@ -376,6 +400,7 @@ usuariosRoutes.post('/:id/password', requireAdmin(), async (c) => {
     db.prepare('DELETE FROM sesion WHERE usuario_id = ?').bind(id),
     db.prepare('DELETE FROM telegram_codigo WHERE usuario_id = ?').bind(id),
     db.prepare('DELETE FROM telegram_enlace WHERE usuario_id = ?').bind(id),
+    db.prepare('DELETE FROM usuario_identidad WHERE usuario_id = ?').bind(id),
   ]);
   const telegram = res[3].meta.changes > 0;
   registrarActividad(c, c.get('usuario').id, 'usuario.password', {
@@ -383,7 +408,28 @@ usuariosRoutes.post('/:id/password', requireAdmin(), async (c) => {
     entidadId: id,
     detalle: { usuario: actual.email, telegram_desvinculado: telegram },
   });
-  return c.json({ status: 'ok', telegram_desvinculado: telegram });
+  const google = res[4].meta.changes > 0;
+  if (google) {
+    registrarCambioGoogle(c, c.get('usuario').id, actual, 'google.desvinculado', 'Se restableció la contraseña del usuario');
+  }
+  return c.json({ status: 'ok', telegram_desvinculado: telegram, google_desvinculado: google });
+});
+
+// ── Quitar el acceso con Google de un usuario (p. ej. si perdió esa cuenta) ──
+usuariosRoutes.post('/:id/google/desvincular', requireAdmin(), async (c) => {
+  const id = parseInt(c.req.param('id'));
+  if (!Number.isFinite(id)) return c.json({ error: 'id inválido' }, 400);
+  const yo = c.get('usuario');
+  if (id === yo.id) return c.json({ error: 'Para desactivar tu propio acceso con Google usa "Mi cuenta"' }, 400);
+  const db = c.env.DB;
+  const actual = await cargarUsuario(db, id);
+  if (!actual) return c.json({ error: 'No encontrado' }, 404);
+  if (!puedeGestionar(yo, actual)) return c.json({ error: ERROR_GESTION }, 403);
+
+  const r = await db.prepare('DELETE FROM usuario_identidad WHERE usuario_id = ?').bind(id).run();
+  if (!r.meta.changes) return c.json({ error: 'Este usuario no tiene activado el acceso con Google' }, 409);
+  registrarCambioGoogle(c, yo.id, actual, 'google.desvinculado', `Lo quitó ${yo.nombre}`);
+  return c.json({ status: 'ok' });
 });
 
 // ── Eliminar: solo si nunca hizo nada; si no, se desactiva ────────────────

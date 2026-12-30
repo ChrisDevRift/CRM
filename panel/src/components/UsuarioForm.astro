@@ -107,8 +107,8 @@ const { modo, id = "" } = Astro.props;
         <section id="uf-extra" class="grupo" hidden>
           <h2>Restablecer contraseña</h2>
           <p class="muted">
-            Cierra todas sus sesiones, desvincula su Telegram y le pide cambiarla
-            al entrar. La contraseña provisional vence en 3 días.
+            Cierra todas sus sesiones, desvincula su Telegram, desactiva su acceso
+            con Google y le pide cambiarla al entrar. La contraseña provisional vence en 3 días.
           </p>
           <div class="fila-pw">
             <input
@@ -126,6 +126,18 @@ const { modo, id = "" } = Astro.props;
             </button>
           </div>
           <p id="uf-reset-ok" class="muted" />
+
+          <div id="uf-google" hidden>
+            <h2 class="titulo-peligro">Acceso con Google</h2>
+            <p class="muted">
+              Quítalo si perdió esa cuenta de Google; seguirá entrando con su
+              contraseña. Si alguien más pudo usarla, mejor restablece la
+              contraseña: eso también cierra sus sesiones.
+            </p>
+            <button type="button" id="uf-google-quitar" class="sec">
+              Desactivar Google
+            </button>
+          </div>
 
           <h2 class="titulo-peligro">Eliminar usuario</h2>
           <p class="muted">
@@ -500,6 +512,8 @@ const { modo, id = "" } = Astro.props;
               ? "Su contraseña provisional ya venció: genera una nueva."
               : `Tiene una contraseña provisional que vence el ${fecha(u.password_expira_at).toLocaleString("es-MX", { timeZone: "America/Cancun" })}.`,
         );
+      if (u.google) partes.push("Tiene activado el acceso con Google.");
+      el("#uf-google").hidden = !u.google;
       info.textContent = partes.join(" ");
       info.hidden = false;
 
@@ -618,10 +632,11 @@ const { modo, id = "" } = Astro.props;
     }
     pintarRol();
     el("#uf-titulo").textContent = inicial.nombre;
+    if (data.google_desvinculado) el("#uf-google").hidden = true;
     ok.textContent = "";
     await confirmarGuardado({
       mensaje: data.sesiones_cerradas
-        ? "Los cambios se guardaron y se cerraron todas las sesiones de este usuario."
+        ? `Los cambios se guardaron y se cerraron todas las sesiones de este usuario.${data.google_desvinculado ? " También se desactivó su acceso con Google." : ""}`
         : "Los cambios del usuario se guardaron correctamente.",
       volverHref: "/usuarios",
       volverTexto: "Volver a Usuarios",
@@ -646,10 +661,29 @@ const { modo, id = "" } = Astro.props;
       salida.textContent = data.error ?? "No se pudo restablecer.";
       return;
     }
+    el("#uf-google").hidden = true;
     await confirmarGuardado({
       titulo: "Contraseña restablecida",
       mensaje:
-        "Se cerraron sus sesiones, se desvinculó su Telegram y deberá cambiarla al entrar; vence en 3 días. La contraseña provisional queda visible en el campo para que la copies; al salir de esta página no se vuelve a mostrar.",
+        "Se cerraron sus sesiones, se desvinculó su Telegram, se desactivó su acceso con Google y deberá cambiarla al entrar; vence en 3 días. La contraseña provisional queda visible en el campo para que la copies; al salir de esta página no se vuelve a mostrar.",
+      volverHref: "/usuarios",
+      volverTexto: "Volver a Usuarios",
+      seguirTexto: "Seguir en este usuario",
+    });
+  });
+
+  el("#uf-google-quitar")?.addEventListener("click", async () => {
+    if (!confirm("¿Desactivar el acceso con Google de este usuario?")) return;
+    const { res, data } = await llamar(
+      `${API_URL}/usuarios/${id}/google/desvincular`,
+      "POST",
+    );
+    if (!res || !res.ok)
+      return mostrarError(data.error ?? "No se pudo desactivar.");
+    el("#uf-google").hidden = true;
+    await confirmarGuardado({
+      titulo: "Acceso con Google desactivado",
+      mensaje: "Este usuario seguirá entrando con su correo y contraseña.",
       volverHref: "/usuarios",
       volverTexto: "Volver a Usuarios",
       seguirTexto: "Seguir en este usuario",

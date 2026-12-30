@@ -11,13 +11,15 @@
     "sync-anclas": "node scripts/sync-anclas.mjs",
     "import-sheet": "node scripts/import-sheet.mjs",
     "verificar-reset": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/verificar-reset.mjs",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "test": "node pruebas/correr.mjs"
   },
   "dependencies": {
     "hono": "^4.6.0"
   },
   "devDependencies": {
     "@cloudflare/workers-types": "^4.20250901.0",
+    "esbuild": "^0.21.5",
     "typescript": "^5.6.0",
     "wrangler": "^3.90.0"
   }

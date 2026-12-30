@@ -164,7 +164,16 @@ import AppLayout from "../../layouts/AppLayout.astro";
     font-weight: 600;
     margin-left: 6px;
   }
-  
+  .lista :global(.fila__pago) {
+    display: block;
+    font-size: 0.75rem;
+    font-weight: 600;
+    color: var(--error);
+  }
+  .lista :global(.fila__pago--pagado),
+  .lista :global(.fila__pago--a_favor) {
+    color: var(--text-muted);
+  }
 </style>
 
 <script>
@@ -203,7 +212,12 @@ import AppLayout from "../../layouts/AppLayout.astro";
     cliente_nombre: string;
     traslados: number;
     vivos: number;
-    pagados: number;
+    pago: {
+      moneda: string;
+      por_cobrar: number;
+      a_favor: number;
+      situacion: "no_aplica" | "por_cobrar" | "parcial" | "a_favor" | "pagado";
+    } | null;
     es_venta: number;
     faltan: number;
     fecha_inicio: string;
@@ -233,12 +247,22 @@ import AppLayout from "../../layouts/AppLayout.astro";
       ? `Multi-ruta · ${g.traslados}` +
         (g.vivos < g.traslados ? ` (${g.traslados - g.vivos} canc.)` : "")
       : (TIPO_VIAJE_LABELS[g.tipo_viaje] ?? g.tipo_viaje);
-  const pagoTxt = (g: Grupo) =>
-    g.es_venta === 1 && g.vivos > 0 && g.pagados < g.vivos
-      ? g.pagados > 0
-        ? "Pago parcial"
-        : "Sin pagar"
-      : "";
+  // Situación de pago de toda la reserva (la calcula la API sumando sus traslados).
+  function pagoHtml(g: Grupo): string {
+    const p = g.pago;
+    if (!p || p.situacion === "no_aplica") return "";
+    const m = (n: number) => formatearMonto(n, p.moneda);
+    const favor = p.a_favor > 0 ? `A favor ${m(p.a_favor)}` : "";
+    const txt = {
+      pagado: "Pagado",
+      a_favor: favor,
+      por_cobrar: `Por cobrar ${m(p.por_cobrar)}`,
+      parcial: [`Pago parcial · falta ${m(p.por_cobrar)}`, favor]
+        .filter(Boolean)
+        .join(" · "),
+    }[p.situacion];
+    return ` <span class="fila__pago fila__pago--${esc(p.situacion)}">${esc(txt)}</span>`;
+  }
 
   async function cargar() {
     msg.hidden = false;
@@ -282,7 +306,7 @@ import AppLayout from "../../layouts/AppLayout.astro";
         <span>${esc(g.cliente_nombre)}</span>
         <span>${esc(servicio(g))}</span>
         <span>${esc(tipo(g))}</span>
-        <span class="fila__estado fila__estado--${esc(g.estado)}">${esc(ESTADO_LABELS[g.estado] ?? g.estado)}${vencida(g) ? ' <span class="fila__vencida">Vencida</span>' : ""}${sinChofer(g) ? ' <span class="fila__vencida">Sin chofer</span>' : ""}${pagoTxt(g) ? ` <span class="fila__vencida">${pagoTxt(g)}</span>` : ""}</span>
+        <span class="fila__estado fila__estado--${esc(g.estado)}">${esc(ESTADO_LABELS[g.estado] ?? g.estado)}${vencida(g) ? ' <span class="fila__vencida">Vencida</span>' : ""}${sinChofer(g) ? ' <span class="fila__vencida">Sin chofer</span>' : ""}${pagoHtml(g)}</span>
         <span class="fila__monto">${esc(formatearMonto(monto, g.moneda))}</span>
       `;
       listaFilas.appendChild(fila);

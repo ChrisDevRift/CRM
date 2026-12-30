@@ -11,6 +11,10 @@ export function origenPermitido(env: Bindings, origen: string | undefined) {
     .includes(origen);
 }
 
+/** Dirección del panel: el primer origen de CORS_ORIGIN. */
+export const origenPanel = (env: Bindings) =>
+  (env.CORS_ORIGIN || "").split(",")[0].trim();
+
 const SOLO_LECTURA = ["GET", "HEAD", "OPTIONS"];
 
 /** 403 si la petición modifica datos y no viene del panel; null si puede seguir. */

@@ -5,6 +5,7 @@ import type { Bindings } from '../types';
 import { requireAuth, type UsuarioSesion } from '../lib/auth';
 import { precioEnMoneda, type ProductoFila } from '../lib/items';
 import { validarCambioPrecio } from '../lib/candado-precio';
+import { recalcularEstadoPago } from '../lib/pagos';
 
 type Env = { Bindings: Bindings; Variables: { usuario: UsuarioSesion } };
 export const itemsRoutes = new Hono<Env>();
@@ -86,6 +87,7 @@ itemsRoutes.post('/:id/items', requireAuth('reservas.editar'), async (c) => {
       .bind(id, c.get('usuario').id, JSON.stringify(cambios)),
   );
   await db.batch(stmts);
+  if (subtotal > 0) await recalcularEstadoPago(db, id, c.get('usuario').id);
   return c.json({ status: 'ok', monto: montoNuevo }, 201);
 });
 
@@ -135,5 +137,6 @@ itemsRoutes.delete('/:id/items/:itemId', requireAuth('reservas.editar'), async (
       .bind(id, c.get('usuario').id, JSON.stringify(cambios)),
   );
   await db.batch(stmts);
+  if (ajusta) await recalcularEstadoPago(db, id, c.get('usuario').id);
   return c.json({ status: 'ok', monto: montoNuevo, monto_ajustado: ajusta });
 });

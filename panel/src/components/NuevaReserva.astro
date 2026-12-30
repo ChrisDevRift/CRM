@@ -2122,6 +2122,7 @@
     const asig = await asignarCreada(data);
     // Enlace de pago: se intenta generar aquí; si no se puede, el detalle de la reserva lo ofrece.
     let url = "";
+    let falloEnlace = "";
     if (m === "enlace") {
       const r = await api(`/reservas/${data.id}/pagos/enlace`, {
         method: "POST",
@@ -2130,18 +2131,22 @@
       });
       const d = r.data as any;
       url = r.ok ? String(d.url ?? d.enlace?.url ?? d.pago?.url ?? "") : "";
+      if (!url) falloEnlace = String(d.error ?? "sin respuesta del servidor");
       if (!url && !asig.pend.length) {
+        // El detalle muestra el motivo y permite reintentar.
+        sessionStorage.setItem(`enlace-error-${data.id}`, falloEnlace);
         window.location.href = `/reservas/${data.id}?enlace=1`;
         return;
       }
     }
-    pantallaHecha(data, url, asig);
+    pantallaHecha(data, url, asig, falloEnlace);
   }
 
   function pantallaHecha(
     r: any,
     url: string,
     asig?: { hechas: string[]; pend: PendAsig[] },
+    falloEnlace = "",
   ) {
     $("#nr-grid").hidden = true;
     const caja = $("#nr-hecho");
@@ -2193,6 +2198,12 @@
         bloque.append(l);
       }
       caja.append(bloque);
+    }
+    if (falloEnlace) {
+      const l = document.createElement("p");
+      l.className = "error";
+      l.textContent = `No se pudo generar el enlace de pago: ${falloEnlace}. Puedes reintentarlo desde la reserva.`;
+      caja.append(l);
     }
     if (url) {
       const fila = document.createElement("div");

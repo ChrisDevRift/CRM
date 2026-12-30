@@ -3,7 +3,7 @@ import { Hono } from 'hono';
 import type { Bindings } from '../types';
 import { verifyPassword, hashPassword, HASH_FICTICIO } from '../lib/crypto';
 import {
-  crearSesion, cerrarSesion, limpiarSesionesVencidas, requireAuth, idSesionActual, type UsuarioSesion,
+  iniciarSesion, cerrarSesion, requireAuth, idSesionActual, type UsuarioSesion,
 } from '../lib/auth';
 import {
   segundosDeEspera, registrarFallos, limpiarFallos, devolverIntento,
@@ -95,12 +95,7 @@ authRoutes.post('/login', exigirOrigen(), async (c) => {
     );
   }
 
-  await limpiarSesionesVencidas(c.env.DB);
-  await crearSesion(c, usuario.id);
-  await c.env.DB.prepare("UPDATE usuario SET ultimo_acceso = datetime('now') WHERE id = ?")
-    .bind(usuario.id)
-    .run();
-  registrarActividad(c, usuario.id, 'login.ok');
+  await iniciarSesion(c, usuario.id);
 
   return c.json({
     usuario: {
@@ -122,8 +117,16 @@ authRoutes.post('/logout', exigirOrigen(), async (c) => {
 // Para que el panel confirme al cargar si sigue habiendo sesión activa.
 authRoutes.get('/me', requireAuth(), async (c) => {
   const usuario = c.get('usuario');
+  const google = await c.env.DB.prepare(
+    "SELECT email_google, vinculado_en FROM usuario_identidad WHERE usuario_id = ? AND proveedor = 'google'",
+  )
+    .bind(usuario.id)
+    .first<{ email_google: string; vinculado_en: string }>();
   return c.json({
     usuario,
+    google: google
+      ? { activado: true, email: google.email_google, desde: google.vinculado_en }
+      : { activado: false },
     es_superadmin: esSuperadmin(usuario),
     admins_actuales: await contarAdmins(c.env.DB),
     admins_max: maxAdmins(),

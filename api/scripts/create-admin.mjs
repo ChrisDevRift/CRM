@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 //api/scripts/create-admin.mjs
 // Crea al SUPERADMINISTRADOR del CRM, o recupera su acceso si ya existe con ese correo. No toca otros roles:
-// a los demás los crea y restablece el superadministrador desde el panel. Requiere la migración 0030.
+// a los demás los crea y restablece el superadministrador desde el panel. Requiere las migraciones hasta la 0032.
 //
 // Uso (desde api/):   node scripts/create-admin.mjs
 //
@@ -66,8 +66,9 @@ INSERT INTO usuario_permiso (usuario_id, permiso)
 SELECT NULL, 'ese correo no es del superadministrador'
 WHERE NOT EXISTS (SELECT 1 FROM usuario WHERE email = '${esc(correo)}' AND rol = 'superadmin');
 
--- Si el usuario ya existía, se cierran todas sus sesiones.
+-- Si el usuario ya existía, se cierran todas sus sesiones y se desactiva su acceso con Google (migración 0032).
 DELETE FROM sesion WHERE usuario_id = (SELECT id FROM usuario WHERE email = '${esc(correo)}');
+DELETE FROM usuario_identidad WHERE usuario_id = (SELECT id FROM usuario WHERE email = '${esc(correo)}');
 `;
 
 const carpeta = new URL('./salida/', import.meta.url);

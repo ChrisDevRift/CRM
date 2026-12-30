@@ -33,6 +33,15 @@ export const ESTADO_PAGO_LABELS: Record<string, string> = {
   reembolsado: "Reembolsado",
 };
 
+// Para qué fue cada pago (pago.concepto).
+export const CONCEPTO_LABELS: Record<string, string> = {
+  total: "Pago completo",
+  anticipo: "Anticipo",
+  saldo: "Saldo",
+  diferencia: "Diferencia de precio",
+  otro: "Otro",
+};
+
 export function formatearMonto(n: number, moneda: string): string {
   return new Intl.NumberFormat("en-US", {
     style: "currency",
@@ -80,6 +89,8 @@ export const CAMPO_LABELS: Record<string, string> = {
   duracion_min: "Duración (min)",
   motivo_cancelacion: "Motivo de cancelación",
   monto_reembolsado: "Monto reembolsado",
+  monto_retenido: "Monto retenido",
+  motivo: "Motivo",
   reembolso_stripe: "Reembolso en Stripe",
   no_show: "No-show",
 };

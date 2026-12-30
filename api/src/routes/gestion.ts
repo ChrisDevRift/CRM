@@ -9,16 +9,16 @@ import { normalizarHora } from "../lib/normalizacion";
 import { normalizarTelefono } from "../lib/telefono";
 import { desglosePago } from "../lib/desglose-pago";
 import { registrarActividad } from "../lib/actividad";
-import { reembolsarEnStripe, enlaceStripe } from "../lib/stripe-reembolso";
-import { politicaReembolso, montoPolitica } from "../lib/politica-reembolso";
+import { enlaceStripe } from "../lib/stripe-reembolso";
+import { politicaReembolso } from "../lib/politica-reembolso";
 import {
   pagadoEnLinea,
   normalizarCobro,
+  guardarAplicaciones,
   recalcularEstadoPago,
   ETIQ_METODO,
   type Cobro,
   r2,
-  revertirEstadoPago,
   resumenPagos,
   ERR_EFECTIVO_ECONOMY,
 } from "../lib/pagos";
@@ -31,8 +31,17 @@ import {
   validarExtras,
 } from "../lib/extras";
 import { ERR_WORKER, extrasCotizacion } from "./nueva-reserva";
-import { dineroGrupo, tomarDeStripe, type PoolStripe } from "../lib/reembolsos";
-import { validarCambioPrecio } from "../lib/candado-precio";
+import {
+  devolucionAlCancelar,
+  dineroGrupo,
+  tomarDeStripe,
+  devolverEnStripe,
+  errGuardadoStripe,
+  stripeDisponible,
+  type ParteStripe,
+} from "../lib/reembolsos";
+import { estadoCobro, validarCambioPrecio } from "../lib/candado-precio";
+import { leerLugar, zonaDeLugar } from "../lib/lugares";
 
 type Env = { Bindings: Bindings; Variables: { usuario: UsuarioSesion } };
 
@@ -394,12 +403,13 @@ gestionRoutes.post("/manual", requireAuth("reservas.crear"), async (c) => {
             : "");
         await c.env.DB.batch([
           c.env.DB.prepare(
-            `INSERT INTO pago (reserva_id, tipo, metodo, proveedor, origen, estado, monto, moneda,
+            `INSERT INTO pago (reserva_id, tipo, concepto, metodo, proveedor, origen, estado, monto, moneda,
                                monto_recibido, moneda_recibida, referencia, nota, registrado_por)
-             VALUES (?, ?, ?, ?, 'manual', 'confirmado', ?, ?, ?, ?, ?, ?, ?)`,
+             VALUES (?, ?, ?, ?, ?, 'manual', 'confirmado', ?, ?, ?, ?, ?, ?, ?)`,
           ).bind(
             fila!.id,
             cobro.tipo,
+            cobro.concepto,
             cobro.metodo,
             cobro.proveedor,
             cobro.monto,
@@ -410,6 +420,7 @@ gestionRoutes.post("/manual", requireAuth("reservas.crear"), async (c) => {
             cobro.nota,
             usuarioId,
           ),
+          guardarAplicaciones(c.env.DB, null, [{ codigo, monto: cobro.monto }]),
           c.env.DB.prepare(
             "INSERT INTO reserva_evento (reserva_id, usuario_id, tipo, detalle) VALUES (?, ?, 'editada', ?)",
           ).bind(
@@ -423,19 +434,7 @@ gestionRoutes.post("/manual", requireAuth("reservas.crear"), async (c) => {
             }),
           ),
         ]);
-        const cambiadas = await recalcularEstadoPago(c.env.DB, fila!.id);
-        if (cambiadas.length)
-          await c.env.DB.prepare(
-            "INSERT INTO reserva_evento (reserva_id, usuario_id, tipo, detalle) VALUES (?, ?, 'estado', ?)",
-          )
-            .bind(
-              fila!.id,
-              usuarioId,
-              JSON.stringify({
-                estado_pago: { antes: "pendiente", despues: "pagado" },
-              }),
-            )
-            .run();
+        await recalcularEstadoPago(c.env.DB, fila!.id, usuarioId);
         registrarActividad(c, usuarioId, "pago.registrar", {
           entidad: "reserva",
           entidadId: fila!.id,
@@ -767,8 +766,6 @@ gestionRoutes.post("/:id/accion", requireAuth("reservas.ver"), async (c) => {
     monto: number;
     via: "stripe" | "registro";
     refund_id: string | null;
-    referencia?: string;
-    ya?: number;
   };
   let motivo = "";
   let reembolso = "no";
@@ -787,17 +784,6 @@ gestionRoutes.post("/:id/accion", requireAuth("reservas.ver"), async (c) => {
     if (!["no", "total", "parcial"].includes(reembolso))
       return c.json({ error: "reembolso: valor inválido" }, 400);
     alcanceTodos = String(body.alcance ?? "tramo") === "todos";
-    if (reembolso !== "no" && body.reembolso_via === "stripe") {
-      if (!esAdmin(u))
-        return c.json(
-          {
-            error:
-              "Solo un administrador puede reembolsar en Stripe desde el CRM",
-          },
-          403,
-        );
-      via = "stripe";
-    }
   }
 
   // ── A qué traslados se aplica ──
@@ -822,7 +808,14 @@ gestionRoutes.post("/:id/accion", requireAuth("reservas.ver"), async (c) => {
         500,
       );
     const tr = new Map(din.tramos.map((t) => [t.id, t]));
-    const dispDe = (tid: number) => tr.get(tid)?.disponible ?? 0;
+    const dinDe = (tid: number) =>
+      tr.get(tid) ?? { disponible: 0, excedente: 0 };
+    const dispDe = (tid: number) => dinDe(tid).disponible;
+    // Lo cobrado por encima del precio actual se devuelve siempre completo, aunque se elija «no reembolsar».
+    if (reembolso === "no")
+      for (const t of targets)
+        if (dinDe(t.id).excedente > 0.005)
+          montoReembolso.set(t.id, devolucionAlCancelar(dinDe(t.id), 0));
 
     if (reembolso !== "no") {
       const conPago = targets.filter((t) => dispDe(t.id) > 0.005);
@@ -861,6 +854,13 @@ gestionRoutes.post("/:id/accion", requireAuth("reservas.ver"), async (c) => {
               },
               400,
             );
+          if (m < dinDe(r.id).excedente - 0.005)
+            return c.json(
+              {
+                error: `reembolso_monto: mínimo ${dinDe(r.id).excedente} ${r.moneda}, lo cobrado por encima del precio actual se devuelve completo`,
+              },
+              400,
+            );
           montoReembolso.set(r.id, r2(m));
         } else {
           let sinPolitica = 0;
@@ -868,11 +868,11 @@ gestionRoutes.post("/:id/accion", requireAuth("reservas.ver"), async (c) => {
           for (const t of conPago) {
             const pol = politicaReembolso(t.fecha_servicio, t.hora_servicio);
             horasMin = pol.horas_min;
-            if (!pol.aplica) {
-              sinPolitica++;
-              continue;
-            }
-            const m = montoPolitica(dispDe(t.id), pol.pct);
+            if (!pol.aplica) sinPolitica++;
+            const m = devolucionAlCancelar(
+              dinDe(t.id),
+              pol.aplica ? pol.pct : 0,
+            );
             if (m > 0) montoReembolso.set(t.id, m);
           }
           if (!montoReembolso.size)
@@ -899,6 +899,17 @@ gestionRoutes.post("/:id/accion", requireAuth("reservas.ver"), async (c) => {
     totalReembolso = r2(
       [...montoReembolso.values()].reduce((s, v) => s + v, 0),
     );
+    if (totalReembolso > 0 && body.reembolso_via === "stripe") {
+      if (!esAdmin(u))
+        return c.json(
+          {
+            error:
+              "Solo un administrador puede reembolsar en Stripe desde el CRM",
+          },
+          403,
+        );
+      via = "stripe";
+    }
 
     // Reembolso real en Stripe: ANTES de tocar la base. Puede repartirse entre varios cobros.
     const asientos = (ps: Pieza[]) =>
@@ -919,66 +930,47 @@ gestionRoutes.post("/:id/accion", requireAuth("reservas.ver"), async (c) => {
         ),
       );
     if (via === "stripe" && totalReembolso > 0) {
-      const pool: PoolStripe[] = din.stripe.map((x) => ({ ...x }));
-      const plan: Pieza[] = [];
+      const plan: ParteStripe[] = [];
       for (const [tid, m] of montoReembolso) {
-        const partes = tomarDeStripe(pool, m);
+        const partes = tomarDeStripe(din.stripe, tid, m);
         if (!partes)
           return c.json(
             {
-              error: `Los cobros de Stripe de esta reserva solo permiten devolver ${r2(din.stripe.reduce((s, x) => s + x.disponible, 0))} ${din.moneda}. Usa «Solo registrar» para el resto.`,
+              error: `Los cobros de Stripe del traslado ${tr.get(tid)?.codigo} solo permiten devolver ${stripeDisponible(din.stripe, tid)} ${din.moneda}. Usa «Solo registrar» para el resto.`,
             },
             400,
           );
-        for (const p of partes)
-          plan.push({
-            reserva_id: tid,
-            pago_id: p.pago_id,
-            monto: p.monto,
-            via: "stripe",
-            refund_id: null,
-            referencia: p.referencia,
-            ya: p.ya,
-          });
+        plan.push(...partes);
       }
-      const hechas: Pieza[] = [];
-      for (const p of plan) {
-        const rs = await reembolsarEnStripe(c.env, {
-          referencia: String(p.referencia),
-          monto: p.monto,
-          codigo: din.grupo_codigo,
-          clave: `crm-${p.reserva_id}-${p.pago_id}-${Math.round(p.monto * 100)}-${Math.round((p.ya ?? 0) * 100)}`,
-        });
-        if (!rs.ok) {
-          if (hechas.length) {
-            // Quedó a medias: se asienta lo ya devuelto para que el CRM y Stripe coincidan.
-            const sumas = new Map<number, number>();
-            for (const h of hechas)
-              sumas.set(
-                h.reserva_id,
-                r2((sumas.get(h.reserva_id) ?? 0) + h.monto),
-              );
-            await c.env.DB.batch([
-              ...asientos(hechas),
-              ...[...sumas].map(([tid, m]) =>
-                c.env.DB.prepare(
-                  "UPDATE reserva SET monto_reembolsado = COALESCE(monto_reembolsado, 0) + ?, updated_at = datetime('now') WHERE id = ?",
-                ).bind(m, tid),
-              ),
-            ]);
-            return c.json(
-              {
-                error: `Se devolvieron ${r2(hechas.reduce((s, h) => s + h.monto, 0))} ${din.moneda} en Stripe, pero falló un cobro posterior: ${rs.error} La reserva NO se canceló. Revisa los montos y vuelve a intentarlo.`,
-              },
-              502,
+      const { hechas, fallo } = await devolverEnStripe(c.env, plan, { codigo: din.grupo_codigo });
+      if (fallo) {
+        if (hechas.length) {
+          // Quedó a medias: se asienta lo ya devuelto para que el CRM y Stripe coincidan.
+          const sumas = new Map<number, number>();
+          for (const h of hechas)
+            sumas.set(
+              h.reserva_id,
+              r2((sumas.get(h.reserva_id) ?? 0) + h.monto),
             );
-          }
-          return c.json({ error: rs.error }, 502);
+          await c.env.DB.batch([
+            ...asientos(hechas.map((h) => ({ ...h, via: "stripe" as const }))),
+            ...[...sumas].map(([tid, m]) =>
+              c.env.DB.prepare(
+                "UPDATE reserva SET monto_reembolsado = COALESCE(monto_reembolsado, 0) + ?, updated_at = datetime('now') WHERE id = ?",
+              ).bind(m, tid),
+            ),
+          ]);
+          await recalcularEstadoPago(c.env.DB, id, u.id);
+          return c.json(
+            {
+              error: `Se devolvieron ${r2(hechas.reduce((s, h) => s + h.monto, 0))} ${din.moneda} en Stripe, pero falló un cobro posterior: ${fallo} La reserva NO se canceló. Revisa los montos y vuelve a intentarlo.`,
+            },
+            502,
+          );
         }
-        p.refund_id = rs.refund_id;
-        hechas.push(p);
+        return c.json({ error: fallo }, 502);
       }
-      piezas.push(...plan);
+      piezas.push(...plan.map((p) => ({ ...p, via: "stripe" as const })));
       reembolsoStripeId = plan.map((p) => p.refund_id).join(", ");
     } else {
       for (const [tid, m] of montoReembolso)
@@ -1089,16 +1081,16 @@ gestionRoutes.post("/:id/accion", requireAuth("reservas.ver"), async (c) => {
     if (reembolsoStripeId)
       return c.json(
         {
-          error: `El reembolso SÍ se hizo en Stripe (${reembolsoStripeId}) pero no se pudo guardar en el CRM. Espera unos segundos: se registrará solo; si no, usa «Solo registrar» con el mismo monto.`,
+          error: errGuardadoStripe(reembolsoStripeId),
         },
         500,
       );
     throw e;
   }
-  if (accion === "cancelar" || accion === "reactivar") {
+  // Confirmar puede cambiar el monto; cancelar y reactivar mueven lo cobrado.
+  if (["confirmar", "cancelar", "reactivar"].includes(accion)) {
     try {
-      await recalcularEstadoPago(c.env.DB, id);
-      await revertirEstadoPago(c.env.DB, id);
+      await recalcularEstadoPago(c.env.DB, id, u.id);
     } catch (e) {
       console.error("estado_pago:", e);
     }
@@ -1110,7 +1102,9 @@ gestionRoutes.post("/:id/accion", requireAuth("reservas.ver"), async (c) => {
       detalle.reembolso =
         reembolso === "parcial"
           ? `parcial (${totalReembolso} ${r.moneda})`
-          : reembolso;
+          : reembolso === "no" && totalReembolso > 0
+            ? `solo lo cobrado de más (${totalReembolso} ${r.moneda})`
+            : reembolso;
       detalle.via = via;
       if (reembolsoStripeId) detalle.stripe = reembolsoStripeId;
       if (targets.length > 1) detalle.traslados = targets.length;
@@ -1126,7 +1120,12 @@ gestionRoutes.post("/:id/accion", requireAuth("reservas.ver"), async (c) => {
     await sincronizarSolicitudComentario(c.env.DB, t.id).catch((e) =>
       console.error("comentarios:", e),
     );
-  return c.json({ status: "ok", estado: hacia, afectadas: targets.length });
+  return c.json({
+    status: "ok",
+    estado: hacia,
+    afectadas: targets.length,
+    ...(accion === "cancelar" ? { reembolsado: totalReembolso } : {}),
+  });
 });
 // ── PATCH /reservas/:id ─────────────────────────────────────────────────
 // Edita cualquier campo de la lista blanca y deja constancia en el historial.
@@ -1149,7 +1148,7 @@ gestionRoutes.patch("/:id", requireAuth("reservas.ver"), async (c) => {
   const params: unknown[] = [];
 
   for (const [campo, valor] of Object.entries(body)) {
-    if (campo === "motivo") continue;
+    if (["motivo", "lugar_origen", "lugar_destino"].includes(campo)) continue;
     if (!tieneCampo(campo))
       return c.json({ error: `Campo no editable: ${campo}` }, 400);
     const r = CAMPOS_PATCH[campo](valor);
@@ -1161,12 +1160,89 @@ gestionRoutes.patch("/:id", requireAuth("reservas.ver"), async (c) => {
   }
 
   if (!sets.length) return c.json({ status: "ok", cambios: 0 });
+  // Cancelar y reactivar mueven dinero (retención y reembolso): solo por POST /reservas/:id/accion.
+  if (
+    cambios.estado &&
+    (cambios.estado.despues === "cancelada" || actual.estado === "cancelada")
+  )
+    return c.json(
+      {
+        error:
+          "Para cancelar o reactivar una reserva usa los botones Cancelar y Reactivar: así se registra qué pasa con lo cobrado.",
+      },
+      400,
+    );
   // Dinero ya cobrado: la regla es la misma para todas las rutas que tocan el precio.
   const u = c.get("usuario");
   const tocados = Object.keys(cambios);
   // El tipo de viaje cambia el costo de las sillas (abajo se recalcula).
   if (cambios.tipo_viaje && CAMPOS_SILLAS.some((k) => Number(actual[k]) > 0))
     tocados.push("precio_sillas");
+  // Origen y destino solo cambian eligiendo un lugar de la lista (lugar_origen / lugar_destino).
+  // Excepción: sin zona guardada (servicios fuera de tarifa, p. ej. otro estado) un administrador puede escribirlo,
+  // con motivo si ya está pagado.
+  for (const lado of ["origen", "destino"] as const) {
+    const texto = cambios[lado] ? String(cambios[lado].despues) : "";
+    if (!texto || texto === String(actual[lado] ?? "").trim()) continue;
+    const lugar = leerLugar(body[`lugar_${lado}`], texto);
+    const campoZona = `zona_${lado}_id`;
+    const sinZona = esAdmin(u) && !actual[campoZona];
+    if (sinZona) tocados.push(campoZona); // pide motivo solo si está pagado
+    // El texto libre no trae zona: ponerla exige elegir el lugar de la lista.
+    if (!lugar && sinZona && !cambios[campoZona]) continue;
+    if (!lugar)
+      return c.json(
+        { error: `${lado}: elige una opción de la lista de lugares` },
+        400,
+      );
+    if (!(await estadoCobro(c.env.DB, id)).pagado_completo) continue;
+    // Precio bloqueado: el lugar debe estar en la zona que corresponde.
+    let zona: number | null = null;
+    let sinPoligonos = false;
+    try {
+      zona = await zonaDeLugar(c.env.DB, lugar);
+    } catch (e) {
+      console.error("zonas:", e);
+      sinPoligonos = true;
+    }
+    if (esAdmin(u)) {
+      // Un lugar de otra zona pide motivo aunque no se haya declarado el cambio de zona.
+      const declarada = cambios[campoZona]?.despues ?? actual[campoZona];
+      if (zona && zona !== declarada) tocados.push(campoZona);
+      continue;
+    }
+    if (sinPoligonos)
+      return c.json(
+        {
+          error:
+            "No se pudo comprobar la zona de ese lugar. Intenta de nuevo en un momento.",
+        },
+        503,
+      );
+    if (!actual[campoZona])
+      return c.json(
+        {
+          error: `Este traslado no tiene zona de ${lado} guardada: solo un administrador puede cambiar ese lugar`,
+        },
+        403,
+      );
+    if (!zona)
+      return c.json(
+        {
+          error:
+            "Ese lugar está fuera de las zonas con tarifa. Solo un administrador puede usarlo en un traslado pagado",
+        },
+        403,
+      );
+    if (zona !== actual[campoZona])
+      return c.json(
+        {
+          error:
+            "Ese lugar está en otra zona. Cambiar de zona modifica el precio y solo un administrador puede hacerlo",
+        },
+        403,
+      );
+  }
   const permitido = await validarCambioPrecio(c.env.DB, {
     reservaId: id,
     usuario: u,
@@ -1295,18 +1371,14 @@ gestionRoutes.patch("/:id", requireAuth("reservas.ver"), async (c) => {
       );
   }
   // Permisos según lo que realmente cambia:
-  //  - cancelar exige "cancelar";
   //  - confirmar (primera vez que pasa a confirmada/completada) exige "confirmar";
   //  - cualquier otro cambio exige "editar".
-  const cancela = nuevoEstado === "cancelada";
   const confirma =
     (nuevoEstado === "confirmada" || nuevoEstado === "completada") &&
     !actual.confirmada_at;
   const otros = Object.keys(cambios).some(
-    (k) => !(k === "estado" && (cancela || confirma)),
+    (k) => !(k === "estado" && confirma),
   );
-  if (cancela && !tienePermiso(u, "reservas.cancelar"))
-    return c.json({ error: "No tienes permiso para cancelar reservas" }, 403);
   if (confirma && !tienePermiso(u, "reservas.confirmar"))
     return c.json({ error: "No tienes permiso para confirmar reservas" }, 403);
   if (otros && !tienePermiso(u, "reservas.editar"))
@@ -1388,11 +1460,10 @@ gestionRoutes.patch("/:id", requireAuth("reservas.ver"), async (c) => {
       return c.json({ error: "Vehículo o zona inexistente" }, 400);
     throw e;
   }
-    // Cambió el precio o la moneda: el saldo se recalcula contra lo ya cobrado.
-  if (cambios.monto || cambios.moneda) {
+  // Cambió el precio, la moneda o el estado (una cotización pasa a venta): se compara de nuevo contra lo cobrado.
+  if (cambios.monto || cambios.moneda || cambios.estado) {
     try {
-      await recalcularEstadoPago(c.env.DB, id);
-      await revertirEstadoPago(c.env.DB, id);
+      await recalcularEstadoPago(c.env.DB, id, u.id);
     } catch (e) {
       console.error("estado_pago:", e);
     }
@@ -1444,11 +1515,20 @@ gestionRoutes.get(
       }>();
     if (!r) return c.json({ error: "Reserva no encontrada" }, 404);
     const din = await dineroGrupo(c.env.DB, id);
-    const base = din?.tramos.find((t) => t.id === id)?.disponible ?? 0;
+    const t = din?.tramos.find((x) => x.id === id);
+    const pol = politicaReembolso(r.fecha_servicio, r.hora_servicio);
     return c.json({
-      ...politicaReembolso(r.fecha_servicio, r.hora_servicio),
-      base,
-      stripe: r2((din?.stripe ?? []).reduce((s, x) => s + x.disponible, 0)),
+      ...pol,
+      base: t?.disponible ?? 0,
+      excedente: t?.excedente ?? 0, // se devuelve siempre completo
+      excedente_grupo: r2(
+        (din?.tramos ?? []).reduce((s, x) => s + x.excedente, 0),
+      ), // si se cancelan todos los traslados
+      sugerido: t ? devolucionAlCancelar(t, pol.aplica ? pol.pct : 0) : 0,
+      stripe: stripeDisponible(din?.stripe ?? [], id), // solo lo que pagó este traslado
+      stripe_grupo: r2(
+        (din?.tramos ?? []).reduce((s, x) => s + stripeDisponible(din!.stripe, x.id), 0),
+      ), // si se cancelan todos
     });
   },
 );

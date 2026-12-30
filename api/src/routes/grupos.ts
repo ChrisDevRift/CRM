@@ -3,9 +3,9 @@
 import { Hono } from "hono";
 import type { Bindings } from "../types";
 import { requireAuth, type UsuarioSesion } from "../lib/auth";
-import { resumenPagos } from "../lib/pagos";
-import { dineroGrupo } from "../lib/reembolsos";
-import { politicaReembolso, montoPolitica } from "../lib/politica-reembolso";
+import { resumir, saldoGrupo, saldosDeGrupos, saldosReserva } from "../lib/pagos";
+import { devolucionAlCancelar, dineroGrupo } from "../lib/reembolsos";
+import { politicaReembolso } from "../lib/politica-reembolso";
 
 export const gruposRoutes = new Hono<{
   Bindings: Bindings;
@@ -62,13 +62,13 @@ async function armarGrupo(db: D1Database, grupoId: number) {
     .bind(grupoId)
     .all();
 
-  const resumen = await resumenPagos(db, tramos[0].id as number);
+  const saldos = await saldosReserva(db, tramos[0].id as number);
   const dinero = await dineroGrupo(db, tramos[0].id as number);
   const porTramo = (dinero?.tramos ?? []).map((t) => {
     const pol = politicaReembolso(t.fecha_servicio, t.hora_servicio);
     return {
       ...t,
-      sugerido: pol.aplica ? montoPolitica(t.disponible, pol.pct) : 0,
+      sugerido: devolucionAlCancelar(t, pol.aplica ? pol.pct : 0),
       politica_aplica: pol.aplica,
     };
   });
@@ -88,7 +88,8 @@ async function armarGrupo(db: D1Database, grupoId: number) {
       },
     },
     tramos,
-    resumen,
+    resumen: saldos && resumir(saldos),
+    pago: saldos && saldoGrupo(saldos.tramos), // situación de pago del conjunto
     dinero: dinero && { ...dinero, tramos: porTramo },
     pagos,
   };
@@ -143,9 +144,15 @@ gruposRoutes.get("/", requireAuth("reservas.ver"), async (c) => {
     .bind(...params, limit, offset)
     .all<Record<string, any>>();
 
+  // Situación de pago del conjunto: pagado, parcial, por_cobrar o a_favor (ver SaldoGrupo en lib/pagos.ts).
+  const saldos = await saldosDeGrupos(
+    c.env.DB,
+    results.map((g) => Number(g.id)),
+  );
   return c.json({
     grupos: results.map((g) => ({
       ...g,
+      pago: saldos.get(Number(g.id)) ?? null,
       estado: estadoGrupo(String(g.estados).split(",")),
     })),
   });

@@ -8,7 +8,7 @@ type Resultado =
 
 export async function reembolsarEnStripe(
   env: Bindings,
-  p: { referencia: string; monto: number; codigo: string; clave: string },
+  p: { referencia: string; monto: number; codigo: string; clave: string; concepto?: string },
 ): Promise<Resultado> {
   const base = (env.PAYMENTS_WORKER_URL || "").replace(/\/+$/, "");
   if (!base || !env.CRM_API_TOKEN)
@@ -87,12 +87,16 @@ export async function enlaceStripe(
 }
 type Enlace = { ok: true; url: string; sesion: string } | { ok: false; error: string };
 
+/** Los mensajes de Stripe pueden traer parte de una clave: se quita antes de mostrarlos. */
+const sinClaves = (t: string) => t.replace(/\b(sk|rk|pk|whsec)_[^\s,;"']+/g, "[clave oculta]").slice(0, 200);
+
 export async function crearEnlaceStripe(
   env: Bindings,
-  p: { pagoId: number; codigo: string; monto: number; moneda: string; email?: string | null; idioma?: string | null; horas: number },
+  p: { pagoId: number; codigo: string; monto: number; moneda: string; email?: string | null; idioma?: string | null; horas: number; concepto?: string },
 ): Promise<Enlace> {
   const base = (env.PAYMENTS_WORKER_URL || "").replace(/\/+$/, "");
-  if (!base || !env.CRM_API_TOKEN) return { ok: false, error: "El enlace de pago no está configurado" };
+  if (!base || !env.CRM_API_TOKEN)
+    return { ok: false, error: "El cobro con Stripe no está configurado en el CRM" };
   try {
     const res = await fetch(`${base}/stripe/enlace`, {
       method: "POST",
@@ -102,9 +106,48 @@ export async function crearEnlaceStripe(
     });
     const d = (await res.json().catch(() => ({}))) as { ok?: boolean; url?: string; sesion?: string; error?: string; detalle?: string };
     if (res.ok && d.ok && d.url && d.sesion) return { ok: true, url: d.url, sesion: d.sesion };
-    return { ok: false, error: `No se pudo crear el enlace${d.detalle ? `: ${d.detalle}` : ""}` };
+    const motivo: Record<string, string> = {
+      config: "El cobro con Stripe no está configurado en el worker de pagos",
+      unauthorized: "El token entre el CRM y el worker de pagos no coincide",
+      datos: "El worker de pagos no aceptó los datos del enlace",
+      stripe:
+        d.detalle === "sin respuesta"
+          ? "Stripe no respondió. Intenta de nuevo en un momento"
+          : `Stripe rechazó el enlace: ${sinClaves(d.detalle ?? "sin detalle")}`,
+    };
+    return { ok: false, error: motivo[d.error ?? ""] ?? `El worker de pagos respondió con error ${res.status}` };
   } catch {
-    return { ok: false, error: "No se pudo contactar al worker de pagos" };
+    return { ok: false, error: "El worker de pagos no respondió. Intenta de nuevo en un momento" };
+  }
+}
+
+type Sesion = { sesion: string; pi: string | null; monto: number; moneda: string };
+
+/** Busca una sesión entre las que Stripe da por pagadas. `pagada` null = Stripe no la tiene como pagada. */
+export async function buscarSesionPagada(
+  env: Bindings,
+  sesion: string,
+  dias: number,
+): Promise<{ ok: true; pagada: Sesion | null } | { ok: false; error: string }> {
+  const base = (env.PAYMENTS_WORKER_URL || "").replace(/\/+$/, "");
+  if (!base || !env.CRM_API_TOKEN)
+    return { ok: false, error: "El cobro con Stripe no está configurado en el CRM" };
+  try {
+    const res = await fetch(`${base}/stripe/sesiones?dias=${dias}`, {
+      headers: { Authorization: `Bearer ${env.CRM_API_TOKEN}` },
+      signal: AbortSignal.timeout(25000),
+    });
+    if (!res.ok) return { ok: false, error: `No se pudo consultar a Stripe (error ${res.status})` };
+    const d = (await res.json()) as { truncado?: boolean; sesiones: Sesion[] };
+    const pagada = d.sesiones.find((s) => s.sesion === sesion) ?? null;
+    if (!pagada && d.truncado)
+      return {
+        ok: false,
+        error: "Hay demasiados cobros recientes para confirmarlo desde aquí. Revísalo en Stripe.",
+      };
+    return { ok: true, pagada };
+  } catch {
+    return { ok: false, error: "El worker de pagos no respondió. Intenta de nuevo en un momento" };
   }
 }
 

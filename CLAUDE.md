@@ -22,5 +22,6 @@
 - Las monedas son USD, MXN y CAD. Nunca mezcles montos de distinta moneda sin conversión explícita.
 
 ## Antes de dar algo por terminado
+- Antes de terminar cualquier fase, corre las pruebas de `api/pruebas/` con `npm test` (desde `api/`; sin red ni secretos). Todas deben pasar.
 - Revisa que el panel compile (`npm run build` o `npm run dev` sin errores) y que la API pase el chequeo de tipos.
 - Entrega un resumen: archivos tocados, qué cambió en cada uno y cómo probarlo.

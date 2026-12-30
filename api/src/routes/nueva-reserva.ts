@@ -11,7 +11,9 @@ import { sincronizarSolicitudComentario } from "../lib/comentarios";
 import { registrarActividad } from "../lib/actividad";
 import {
   normalizarCobro,
+  guardarAplicaciones,
   recalcularEstadoPago,
+  repartirPago,
   ERR_EFECTIVO_ECONOMY,
   ETIQ_METODO,
   MONEDAS,
@@ -30,7 +32,7 @@ import {
   type Sillas,
   type Tarifa,
 } from "../lib/extras";
-import zonaAnchors from "../data/zoneAnchors.json";
+import { ANCLAS, leerZonasGeo } from "../lib/lugares";
 
 type Env = { Bindings: Bindings; Variables: { usuario: UsuarioSesion } };
 
@@ -38,21 +40,6 @@ const MAX_TRAMOS = 99; // igual que la ingesta de la web (reservas.ts); si lo su
 const MULTI_DESDE_PAX = 14; // fleet.js de la web: antes de 14 pasajeros es 1 vehículo
 
 // ── Anclas (aeropuertos, hoteles, atracciones, zonas) para el autocompletado propio ──
-type AnchorJson = {
-  id: number;
-  code: string;
-  zone: string;
-  type?: string;
-  label: { en: string; es: string };
-  short?: { en: string; es: string };
-  aliases?: string[];
-  featured?: boolean;
-  rank?: number;
-  lat: number;
-  lng: number;
-};
-const ANCLAS = (zonaAnchors as unknown as { anchors: AnchorJson[] }).anchors;
-
 export const anclasRoutes = new Hono<Env>();
 anclasRoutes.get("/anclas", requireAuth(), async (c) => {
   const { results } = await c.env.DB.prepare(
@@ -770,12 +757,13 @@ nuevaReservaRoutes.post("/nueva", requireAuth("reservas.crear"), async (c) => {
     if (cobro) {
       stmts.push(
         c.env.DB.prepare(
-          `INSERT INTO pago (reserva_id, tipo, metodo, proveedor, origen, estado, monto, moneda,
+          `INSERT INTO pago (reserva_id, tipo, concepto, metodo, proveedor, origen, estado, monto, moneda,
                              monto_recibido, moneda_recibida, referencia, nota, registrado_por)
-           VALUES ((SELECT id FROM reserva WHERE codigo = ?), ?, ?, ?, 'manual', 'confirmado', ?, ?, ?, ?, ?, ?, ?)`,
+           VALUES ((SELECT id FROM reserva WHERE codigo = ?), ?, ?, ?, ?, 'manual', 'confirmado', ?, ?, ?, ?, ?, ?, ?)`,
         ).bind(
           codigos[0],
           cobro.tipo,
+          cobro.concepto,
           cobro.metodo,
           cobro.proveedor,
           cobro.monto,
@@ -785,6 +773,19 @@ nuevaReservaRoutes.post("/nueva", requireAuth("reservas.crear"), async (c) => {
           cobro.referencia,
           cobro.nota,
           u.id,
+        ),
+        guardarAplicaciones(
+          c.env.DB,
+          null,
+          repartirPago(
+            tramos.map((t, i) => ({
+              codigo: codigos[i],
+              estado,
+              por_cobrar: t.monto,
+            })),
+            cobro.monto,
+            { ancla: codigos[0] },
+          ),
         ),
         c.env.DB.prepare(
           "INSERT INTO reserva_evento (reserva_id, usuario_id, tipo, detalle) VALUES ((SELECT id FROM reserva WHERE codigo = ?), ?, 'editada', ?)",
@@ -818,21 +819,7 @@ nuevaReservaRoutes.post("/nueva", requireAuth("reservas.crear"), async (c) => {
     const ids = creadas.map((r) => r.id);
 
     if (cobro) {
-      const cambiadas = await recalcularEstadoPago(c.env.DB, ids[0]);
-      if (cambiadas.length)
-        await c.env.DB.batch(
-          cambiadas.map((rid) =>
-            c.env.DB.prepare(
-              "INSERT INTO reserva_evento (reserva_id, usuario_id, tipo, detalle) VALUES (?, ?, 'estado', ?)",
-            ).bind(
-              rid,
-              u.id,
-              JSON.stringify({
-                estado_pago: { antes: "pendiente", despues: "pagado" },
-              }),
-            ),
-          ),
-        );
+      await recalcularEstadoPago(c.env.DB, ids[0], u.id);
       registrarActividad(c, u.id, "pago.registrar", {
         entidad: "reserva",
         entidadId: ids[0],
@@ -881,23 +868,10 @@ nuevaReservaRoutes.post("/nueva", requireAuth("reservas.crear"), async (c) => {
     500,
   );
 });
-// Polígonos de zona del worker de precios (los mismos que usa la web para detectar la zona)
-const PRECIOS_URL = "https://precios.luxurytransfersriviera.com.mx/precios";
-let geoCache: { t: number; data: unknown } | null = null;
+// Polígonos de zona del worker de precios
 anclasRoutes.get("/zonas-geo", requireAuth(), async (c) => {
-  if (geoCache && Date.now() - geoCache.t < 3_600_000)
-    return c.json(geoCache.data);
   try {
-    const res = await fetch(PRECIOS_URL, { signal: AbortSignal.timeout(8000) });
-    if (!res.ok) throw new Error(String(res.status));
-    // deno-lint-ignore no-explicit-any
-    const d = (await res.json()) as any;
-    const data = {
-      zonasPoligonos: d.zonasPoligonos ?? [],
-      zonasBlockeadas: d.zonasBlockeadas ?? [],
-    };
-    geoCache = { t: Date.now(), data };
-    return c.json(data);
+    return c.json(await leerZonasGeo());
   } catch {
     return c.json(
       { error: "No se pudieron leer las zonas del worker de precios" },

@@ -13,8 +13,10 @@ export const TABLAS_OPERATIVAS = [
   "reserva_item",
   "asignacion",
   "reserva_evento",
-  // Dinero (el reembolso apunta al pago)
+  // Dinero (el reparto y los reembolsos apuntan al pago)
+  "pago_aplicacion",
   "reembolso",
+  "reembolso_stripe",
   "pago",
   // Reservas y grupos
   "reserva",

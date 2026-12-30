@@ -11,6 +11,10 @@
 // Cada fila se manda a POST /reservas, el mismo camino que usa el worker de pagos, así que pasa
 // por las mismas normalizaciones. Se puede correr varias veces: el CRM actualiza por código y no
 // duplica. Las reservas importadas quedan con fuente = "importada".
+//
+// PENDIENTE (importación desde Excel): debe REGISTRAR los pagos, no solo marcar el estado. Hoy POST /reservas
+// solo crea el pago de Stripe y PayPal; lo cobrado en efectivo, terminal o transferencia entra como «pendiente».
+// Cada pago importado necesita su fila en pago y su reparto en pago_aplicacion (ver api/src/lib/pagos.ts).
 
 import { readFileSync } from 'node:fs';
 

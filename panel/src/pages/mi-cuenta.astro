@@ -45,6 +45,34 @@ import AppLayout from "../layouts/AppLayout.astro";
       <span id="pw-ok" class="muted"></span>
     </div>
   </form>
+  <section id="gg" class="tg" hidden>
+    <h2 id="gg-titulo">Acceso con Google</h2>
+    <p id="gg-estado" class="muted"></p>
+    <form id="gg-form" hidden>
+      <label class="campo"
+        ><span>Tu contraseña actual</span><input
+          id="gg-password"
+          type="password"
+          autocomplete="current-password"
+          required
+        /></label
+      >
+      <div class="tg-acciones">
+        <button type="submit" id="gg-confirmar">Desactivar</button>
+        <button type="button" id="gg-cancelar" class="tg-sec">Cancelar</button>
+      </div>
+    </form>
+    <div class="tg-acciones" id="gg-acciones">
+      <button type="button" id="gg-activar" hidden>Activar</button>
+      <button type="button" id="gg-desactivar" class="tg-sec" hidden
+        >Desactivar</button
+      >
+      <button type="button" id="gg-ahora-no" class="tg-sec" hidden
+        >Ahora no</button
+      >
+    </div>
+    <p id="gg-error" class="tg-error" role="alert" hidden></p>
+  </section>
   <section id="tg" class="tg" hidden>
     <h2>Telegram</h2>
     <p id="tg-estado" class="muted"></p>
@@ -159,6 +187,12 @@ import AppLayout from "../layouts/AppLayout.astro";
     gap: 10px;
     margin-top: 12px;
   }
+  .tg-acciones button[hidden] {
+    display: none;
+  }
+  .tg-acciones[hidden] {
+    display: none;
+  }
   .tg-acciones button {
     background: var(--accent);
     color: var(--on-accent);
@@ -235,6 +269,7 @@ import AppLayout from "../layouts/AppLayout.astro";
     }
     form.reset();
     okEl.textContent = "";
+    if (primera && (await invitarGoogle())) return;
     await confirmarGuardado({
       titulo: "Contraseña actualizada",
       mensaje: primera
@@ -246,6 +281,146 @@ import AppLayout from "../layouts/AppLayout.astro";
       soloVolver: primera,
     });
   });
+  // ── Google ──
+  const gg = document.querySelector<HTMLElement>("#gg")!;
+  const ggEstado = document.querySelector<HTMLElement>("#gg-estado")!;
+  const ggForm = document.querySelector<HTMLFormElement>("#gg-form")!;
+  const ggPassword = document.querySelector<HTMLInputElement>("#gg-password")!;
+  const ggAcciones = document.querySelector<HTMLElement>("#gg-acciones")!;
+  const ggActivar = document.querySelector<HTMLButtonElement>("#gg-activar")!;
+  const ggDesactivar =
+    document.querySelector<HTMLButtonElement>("#gg-desactivar")!;
+  const ggAhoraNo = document.querySelector<HTMLButtonElement>("#gg-ahora-no")!;
+  const ggError = document.querySelector<HTMLElement>("#gg-error")!;
+  const errorGoogle = (t: string) => {
+    ggError.textContent = t;
+    ggError.hidden = !t;
+  };
+
+  const RESULTADOS: Record<string, string> = {
+    correo_distinto:
+      "Esa cuenta de Google tiene otro correo. Elige la que usa el mismo correo que tu usuario del CRM.",
+    en_uso: "Esa cuenta de Google ya está activada para otro usuario.",
+    cancelado: "Cancelaste la activación.",
+    vencido: "El intento venció. Inténtalo de nuevo.",
+    error: "No se pudo activar el acceso con Google. Inténtalo de nuevo.",
+  };
+  const resultado =
+    new URLSearchParams(window.location.search).get("google") ?? "";
+  if (resultado) history.replaceState(null, "", "/mi-cuenta"); // que no reaparezca al recargar
+
+  const googleHabilitado = () =>
+    fetch(`${API_URL}/auth/google/config`)
+      .then((r) => r.json())
+      .then((d) => d.habilitado === true)
+      .catch(() => false);
+
+  type Google = { activado: boolean; email?: string; desde?: string };
+
+  async function pintarGoogle(g: Google) {
+    const habilitado = await googleHabilitado();
+    gg.hidden = !habilitado && !g.activado;
+    ggForm.hidden = true;
+    ggAcciones.hidden = false;
+    ggActivar.hidden = g.activado;
+    ggDesactivar.hidden = !g.activado;
+    ggEstado.textContent = g.activado
+      ? `Activado con ${g.email} desde el ${new Date(g.desde!.replace(" ", "T") + "Z").toLocaleDateString("es-MX", { timeZone: "America/Cancun", dateStyle: "long" })}.${habilitado ? " Tu contraseña sigue funcionando." : " Por ahora no está disponible: entra con tu contraseña."}`
+      : "No activado. Actívalo para entrar sin escribir tu contraseña; esta seguirá funcionando.";
+  }
+
+  /** Tras cambiar la contraseña provisional. false = no hay nada que ofrecer. */
+  async function invitarGoogle(): Promise<boolean> {
+    if (!(await googleHabilitado())) return false;
+    form.hidden = true;
+    const aviso = document.querySelector<HTMLElement>("#aviso")!;
+    aviso.textContent = "Tu contraseña personal ya quedó guardada.";
+    aviso.hidden = false;
+    document.querySelector<HTMLElement>("#gg-titulo")!.textContent =
+      "¿Quieres entrar más rápido? Activa el acceso con Google";
+    ggEstado.textContent =
+      "Usa la cuenta de Google que tiene este mismo correo. Tu contraseña seguirá funcionando y puedes desactivarlo cuando quieras.";
+    ggActivar.hidden = false;
+    ggAhoraNo.hidden = false;
+    gg.hidden = false;
+    return true;
+  }
+
+  async function llamarGoogle(ruta: string, cuerpo?: unknown) {
+    errorGoogle("");
+    const res = await fetch(`${API_URL}/auth/google/${ruta}`, {
+      method: "POST",
+      credentials: "include",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(cuerpo ?? {}),
+    }).catch(() => null);
+    if (res?.status === 401) {
+      window.location.href = "/login";
+      return null;
+    }
+    const d = res ? await res.json().catch(() => ({})) : {};
+    if (res?.ok) return d;
+    errorGoogle(d.error ?? "No se pudo conectar con el servidor.");
+    return null;
+  }
+
+  ggActivar.addEventListener("click", async () => {
+    ggActivar.disabled = true;
+    const d = await llamarGoogle("vincular/iniciar");
+    if (d) window.location.href = d.url;
+    else ggActivar.disabled = false;
+  });
+  ggAhoraNo.addEventListener("click", () => (window.location.href = "/"));
+
+  const alternarForm = (abierto: boolean) => {
+    errorGoogle("");
+    ggPassword.value = "";
+    ggForm.hidden = !abierto;
+    ggAcciones.hidden = abierto;
+    if (abierto) ggPassword.focus();
+  };
+  ggDesactivar.addEventListener("click", () => alternarForm(true));
+  document
+    .querySelector("#gg-cancelar")!
+    .addEventListener("click", () => alternarForm(false));
+  ggForm.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const boton = document.querySelector<HTMLButtonElement>("#gg-confirmar")!;
+    boton.disabled = true;
+    const d = await llamarGoogle("desvincular", {
+      password_actual: ggPassword.value,
+    });
+    boton.disabled = false;
+    if (!d) return;
+    ggPassword.value = "";
+    await pintarGoogle({ activado: false });
+    await confirmarGuardado({
+      titulo: "Acceso con Google desactivado",
+      mensaje: "Desde ahora entras solo con tu correo y contraseña.",
+      volverHref: "/",
+      volverTexto: "Ir al inicio",
+      seguirTexto: "Quedarme aquí",
+    });
+  });
+
+  document.addEventListener("auth-ready", async (e) => {
+    const { usuario, google } = (e as CustomEvent).detail;
+    // Con la contraseña provisional se ofrece después de cambiarla.
+    if (primera || usuario.debeCambiarPassword) return;
+    await pintarGoogle(google);
+    if (Object.hasOwn(RESULTADOS, resultado))
+      errorGoogle(RESULTADOS[resultado]);
+    if (resultado === "ok" && google.activado)
+      await confirmarGuardado({
+        titulo: "Acceso con Google activado",
+        mensaje:
+          "La próxima vez puedes usar «Entrar con Google». Tu contraseña sigue funcionando.",
+        volverHref: "/",
+        volverTexto: "Ir al inicio",
+        seguirTexto: "Quedarme aquí",
+      });
+  });
+
   // ── Telegram ──
   const tg = document.querySelector<HTMLElement>("#tg")!;
   const tgEstado = document.querySelector<HTMLElement>("#tg-estado")!;

@@ -3,6 +3,7 @@ import { Hono } from "hono";
 import { cors } from "hono/cors";
 import type { Bindings } from "./types";
 import { authRoutes } from "./routes/auth";
+import { authGoogleRoutes } from "./routes/auth-google";
 import { reservasRoutes } from "./routes/reservas";
 import { gestionRoutes, catalogosRoutes } from "./routes/gestion";
 import { clientesRoutes } from "./routes/clientes";
@@ -69,6 +70,7 @@ app.get("/", (c) =>
   c.json({ service: "Luxury Transfers CRM API", status: "ok" }),
 );
 app.route("/auth", authRoutes);
+app.route("/auth/google", authGoogleRoutes);
 app.route("/reservas", reservasRoutes);
 app.route("/reservas", gestionRoutes);
 app.route("/catalogos", catalogosRoutes);

@@ -386,6 +386,25 @@ import AppLayout from "../layouts/AppLayout.astro";
         .join(""),
     );
   }
+  async function reembolsosAtencion() {
+    const res = await fetch(`${API_URL}/reservas/reembolsos-stripe`, {
+      credentials: "include",
+    }).catch(() => null);
+    if (!res || !res.ok) return;
+    const d = await res.json();
+    if (!d.reembolsos.length) return;
+    const caja = $("#atencion");
+    caja.querySelector("p.muted")?.remove();
+    caja.insertAdjacentHTML(
+      "beforeend",
+      d.reembolsos
+        .map(
+          (p: any) =>
+            `<a class="item" href="/reservas/${p.reserva_id}#s-reembolsos"><span>${esc(p.codigo)} · Reembolso de Stripe por asignar<br /><small>${esc(p.created_at.slice(0, 10))} · ${esc(p.cobro)}</small></span><span>${esc(formatearMonto(p.por_asignar, p.moneda))}</span></a>`,
+        )
+        .join(""),
+    );
+  }
   async function conciliacionAtencion() {
     const res = await fetch(`${API_URL}/pagos/conciliacion?dias=7`, {
       credentials: "include",
@@ -544,6 +563,7 @@ import AppLayout from "../layouts/AppLayout.astro";
       html += `<a class="item" href="/comentarios"><span>Comentarios por moderar</span><span>${a.comentarios}</span></a>`;
     $("#atencion").innerHTML = html || `<p class="muted">Todo en orden.</p>`;
     await anticiposAtencion();
+    await reembolsosAtencion();
     await conciliacionAtencion();
     await alertasOperacion();
     // Próximos servicios

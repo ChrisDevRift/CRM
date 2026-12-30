@@ -32,10 +32,10 @@ Anota el marcador de Time Travel. Es la forma más rápida de volver atrás:
 npx wrangler d1 time-travel info crm-db
 ```
 
-Comprueba que existe la tabla `reembolso` (migración 0028). Debe devolver `1`; si devuelve `0`, **no sigas**: aplica antes las migraciones pendientes.
+Comprueba que existe la tabla `reembolso_stripe` (migración 0034). Debe devolver `1`; si devuelve `0`, **no sigas**: aplica antes las migraciones pendientes.
 
 ```powershell
-npx wrangler d1 execute crm-db --remote --command "SELECT COUNT(*) AS existe FROM sqlite_master WHERE type = 'table' AND name = 'reembolso'"
+npx wrangler d1 execute crm-db --remote --command "SELECT COUNT(*) AS existe FROM sqlite_master WHERE type = 'table' AND name = 'reembolso_stripe'"
 ```
 
 Cuenta los catálogos y **guarda el resultado** para compararlo en el paso 5:
@@ -57,7 +57,7 @@ Si da error, no pases al paso 3: revisa el mensaje y, si hace falta, usa «Volve
 
 ## 3. Crear al superadministrador
 
-Requiere la migración 0030.
+Requiere las migraciones hasta la 0032.
 
 ```powershell
 node scripts/create-admin.mjs
@@ -150,5 +150,5 @@ npx wrangler d1 execute crm-db --remote --command "UPDATE configuracion SET valo
 ## Qué cambia aunque no se borre
 
 - **Cupones con límite de usos:** los usos se cuentan a partir de las reservas, así que vuelven a empezar en 0.
-- **Números internos:** `reserva`, `pago`, `reembolso` y `notificacion` siguen su numeración, para no repetir claves ya enviadas a Stripe y Resend.
+- **Números internos:** `reserva`, `pago`, `reembolso`, `reembolso_stripe` y `notificacion` siguen su numeración, para no repetir claves ya enviadas a Stripe y Resend.
 - **Stripe:** el reset no cancela ni devuelve cobros. Lo hecho en Stripe sigue allí.

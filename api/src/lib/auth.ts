@@ -7,6 +7,7 @@ import { TODOS_LOS_PERMISOS, esPermisoValido, type Permiso } from "./permisos";
 import { cfgNum } from "./config";
 import { esAdmin, esSuperadmin, type Rol } from "./roles";
 import { rechazoPorOrigen } from "./origen";
+import { registrarActividad } from "./actividad";
 
 // Con el prefijo __Host- el navegador solo la acepta sin Domain: es exclusiva del host de la API y ningún otro
 // subdominio la recibe ni la puede pisar. El nombre nuevo evita chocar con la crm_session que quedó en los navegadores.
@@ -68,6 +69,43 @@ export async function crearSesion<E extends { Bindings: Bindings }>(
     .run();
 
   setCookie(c, COOKIE_NAME, token, { ...COOKIE_OPTS, maxAge: sesionSeg() });
+}
+
+/** Lo que ocurre en todo inicio de sesión correcto, sea con contraseña o con Google. */
+export async function iniciarSesion<E extends { Bindings: Bindings }>(
+  c: Context<E>,
+  usuarioId: number,
+  metodo?: "google",
+) {
+  await limpiarSesionesVencidas(c.env.DB);
+  await crearSesion(c, usuarioId);
+  await c.env.DB.prepare(
+    "UPDATE usuario SET ultimo_acceso = datetime('now') WHERE id = ?",
+  )
+    .bind(usuarioId)
+    .run();
+  registrarActividad(
+    c,
+    usuarioId,
+    "login.ok",
+    metodo ? { detalle: { metodo } } : {},
+  );
+}
+
+/** Usuario activo, y sin contraseña provisional, de la sesión de esta petición; null si no hay. */
+export async function idUsuarioConSesion<E extends { Bindings: Bindings }>(
+  c: Context<E>,
+): Promise<number | null> {
+  const id = await idSesionActual(c);
+  if (!id) return null;
+  const fila = await c.env.DB.prepare(
+    `SELECT u.id FROM sesion s JOIN usuario u ON u.id = s.usuario_id
+     WHERE s.id = ? AND s.expires_at > ? AND s.created_at >= datetime('now', '-${SESION_MAX_DIAS} days')
+       AND u.activo = 1 AND u.debe_cambiar_password = 0`,
+  )
+    .bind(id, new Date().toISOString())
+    .first<{ id: number }>();
+  return fila?.id ?? null;
 }
 
 /** Borra la sesión actual de D1 y limpia la cookie. Devuelve de quién era, o null si no había. */

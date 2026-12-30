@@ -5,7 +5,7 @@
 -- Conserva: zona, vehiculo, ancla, cupon, cupon_regla, producto_categoria, producto,
 -- configuracion, telegram_grupo, telegram_tema y d1_migrations.
 --
--- Requiere las migraciones hasta la 0028 (tabla reembolso).
+-- Requiere las migraciones hasta la 0034 (tabla reembolso_stripe).
 -- Los triggers trg_reserva_grupo y trg_pago_grupo solo actúan al insertar: aquí no se disparan.
 -- El orden va de las tablas hijas a las padres para respetar las claves foráneas.
 -- Las secciones 1 a 6 deben coincidir con src/lib/tablas-operativas.ts: compruébalo con `npm run verificar-reset`.
@@ -22,8 +22,10 @@ DELETE FROM reserva_item;
 DELETE FROM asignacion;
 DELETE FROM reserva_evento;
 
--- ── 3. Dinero (el reembolso apunta al pago) ─────────────────────────────────
+-- ── 3. Dinero (el reparto y los reembolsos apuntan al pago)──────────────────
+DELETE FROM pago_aplicacion;
 DELETE FROM reembolso;
+DELETE FROM reembolso_stripe;
 DELETE FROM pago;
 
 -- ── 4. Reservas y grupos ────────────────────────────────────────────────────
@@ -59,6 +61,6 @@ DELETE FROM usuario;
 -- contra duplicados hechas con esos ids, y repetirlos podría hacer fallar un cobro o un correo.
 DELETE FROM sqlite_sequence WHERE name IN (
   'log_notificacion', 'comentario', 'movimiento_inventario', 'reserva_item', 'asignacion',
-  'reserva_evento', 'reserva_grupo', 'cliente', 'cliente_correo', 'cliente_telefono',
+  'reserva_evento', 'reserva_grupo', 'reembolso_stripe', 'cliente', 'cliente_correo', 'cliente_telefono',
   'cliente_evento', 'chofer', 'unidad', 'configuracion_historial', 'actividad', 'usuario'
 );

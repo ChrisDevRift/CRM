@@ -26,7 +26,12 @@ export type Lugar = {
   ancla_id: number | null;
   tipo: string | null;
   auto: boolean;
+  ref?: RefLugar | null; // de qué opción de la lista salió el texto (null = escrito a mano)
 };
+/** Lo que pide la API para aceptar un cambio de origen o destino. */
+export type RefLugar =
+  | { ancla_id: number }
+  | { place_id: string; lat: number; lng: number };
 type Geo = {
   zonasPoligonos: { nombre: string; poligonos: number[][][] }[];
   zonasBlockeadas: string[];
@@ -233,7 +238,7 @@ function corregirConGeocoder(
   lat: number,
   lng: number,
   comps: any[],
-): Promise<number | null> {
+): Promise<{ zona: number; lat: number; lng: number } | null> {
   const g = (window as any).google.maps;
   gGeo ??= new g.Geocoder();
   return new Promise((ok) =>
@@ -249,7 +254,8 @@ function corregirConGeocoder(
           s2 = admin1(r.address_components ?? []);
         if (s1 && s2 && s1 !== s2) return ok(null);
         if (r.geometry.location_type === "APPROXIMATE") return ok(null);
-        ok(zonaPorGPS(la, ln));
+        const zona = zonaPorGPS(la, ln);
+        ok(zona ? { zona, lat: la, lng: ln } : null);
       },
     ),
   );
@@ -336,10 +342,22 @@ export function iniciarLugar(
   rol: "o" | "d",
   L: () => Lugar,
   alCambiar: () => void,
-  // zonaFija: se puede cambiar el texto (p. ej. el hotel) pero nunca la zona, que es la que fija el precio.
-  opciones: { zonaFija?: () => boolean } = {},
+  opciones: {
+    // Se puede cambiar el lugar (p. ej. el hotel) pero nunca la zona, que es la que fija el precio.
+    zonaFija?: () => boolean;
+    // Lugar guardado. Con él, un texto distinto solo vale si se eligió de la lista (la API también lo exige).
+    original?: () => Lugar;
+    // Excepción a lo anterior: se acepta el texto escrito a mano, sin zona.
+    textoLibre?: () => boolean;
+  } = {},
 ) {
   const zonaFija = () => opciones.zonaFija?.() === true;
+  // El texto cambió y no salió de la lista
+  const aMano = () =>
+    !!opciones.original &&
+    !L().ref &&
+    L().texto !== opciones.original().texto;
+  let rechazo = ""; // por qué no se aceptó la última opción elegida
   const input = $<HTMLInputElement>(".lg-input", raiz);
   const pop = $<HTMLDivElement>(".lg-pop", raiz);
   const ul = $<HTMLUListElement>(".lg-ul", raiz);
@@ -358,6 +376,16 @@ export function iniciarLugar(
 
   function pintarChip() {
     const l = L();
+    if (rechazo || aMano()) {
+      const libre = !rechazo && !!l.texto && opciones.textoLibre?.() === true;
+      chip.textContent = libre
+        ? "Texto libre, sin zona de precio"
+        : rechazo || "Elige una opción de la lista";
+      chip.className = libre ? "chip" : "chip mal";
+      btn.hidden = true;
+      sel.hidden = true;
+      return;
+    }
     if (!l.texto) {
       chip.textContent = "Sin elegir";
       chip.className = "chip";
@@ -394,9 +422,34 @@ export function iniciarLugar(
   }
   function fijar(p: Partial<Lugar>) {
     escribiendo = false;
-    Object.assign(L(), zonaFija() ? { texto: p.texto ?? L().texto } : p);
+    rechazo = "";
+    Object.assign(
+      L(),
+      zonaFija() ? { texto: p.texto ?? L().texto, ref: p.ref ?? L().ref } : p,
+    );
     pintarChip();
     alCambiar();
+  }
+  // La opción elegida no se acepta: vuelve el lugar guardado y se explica por qué.
+  function rechazar(motivo: string) {
+    Object.assign(L(), opciones.original?.());
+    input.value = L().texto;
+    escribiendo = false;
+    rechazo = motivo;
+    pintarChip();
+    alCambiar();
+  }
+  /** Con la zona fija: motivo por el que ese lugar no se acepta ("" = se acepta). La API repite esta regla. */
+  function motivoRechazo(zona: number | null) {
+    if (!zonaFija()) return "";
+    const actual = opciones.original?.().zona_id ?? L().zona_id;
+    if (!actual)
+      return "Este traslado no tiene zona guardada: solo un administrador puede cambiar ese lugar";
+    if (!zona)
+      return "Ese lugar está fuera de las zonas con tarifa. Solo un administrador puede usarlo en un traslado pagado";
+    return zona === actual
+      ? ""
+      : "Ese lugar está en otra zona. Cambiar de zona modifica el precio y solo un administrador puede hacerlo";
   }
   function cerrar() {
     pop.hidden = true;
@@ -465,14 +518,18 @@ export function iniciarLugar(
             a.etiqueta.es,
             a.zona && a.zona !== a.etiqueta.es ? a.zona : "",
             () => {
-              input.value = a.etiqueta.es;
+              const zona = a.zona_id ?? zonaPorGPS(a.lat, a.lng);
               cerrar();
+              const no = motivoRechazo(zona);
+              if (no) return rechazar(no);
+              input.value = a.etiqueta.es;
               fijar({
                 texto: a.etiqueta.es,
-                zona_id: a.zona_id ?? zonaPorGPS(a.lat, a.lng),
+                zona_id: zona,
                 ancla_id: a.id,
                 tipo: a.tipo,
                 auto: true,
+                ref: { ancla_id: a.id },
               });
             },
           ),
@@ -497,30 +554,35 @@ export function iniciarLugar(
             cerrar();
             const det = await detallesGoogle(s);
             let zona: number | null = null;
+            let ref: RefLugar | null = null;
             if (det) {
               zona = zonaPorGPS(det.lat, det.lng);
-              if (!zona)
-                zona = await corregirConGeocoder(
-                  nombre,
-                  det.lat,
-                  det.lng,
-                  det.comps,
-                );
+              const corregido = zona
+                ? null
+                : await corregirConGeocoder(
+                    nombre,
+                    det.lat,
+                    det.lng,
+                    det.comps,
+                  );
+              if (corregido) zona = corregido.zona;
+              const { lat, lng } = corregido ?? det;
+              ref = { place_id: s.place_id, lat, lng };
             }
             if (input.value !== nombre) return; // la persona cambió el campo mientras tanto
-            const actual = L().zona_id;
-            if (zonaFija() && zona && actual && zona !== actual) {
-              input.value = L().texto;
-              chip.textContent = `Ese lugar está en ${zonaNombre(zona)}: elige uno en ${zonaNombre(actual)}`;
-              chip.className = "chip mal";
-              return;
-            }
+            if (opciones.original && !ref)
+              return rechazar(
+                "No se pudieron leer los datos de ese lugar. Elígelo de nuevo",
+              );
+            const no = motivoRechazo(zona);
+            if (no) return rechazar(no);
             fijar({
               texto: nombre,
               zona_id: zona,
               ancla_id: null,
               tipo: null,
               auto: true,
+              ref,
             });
           }),
         );
@@ -543,18 +605,27 @@ export function iniciarLugar(
     // Al teclear se pierde la zona detectada: hay que volver a elegir una sugerencia o una zona.
     // Con zona fija solo cambia el texto.
     escribiendo = !zonaFija();
-    Object.assign(
-      L(),
-      zonaFija()
-        ? { texto: input.value.trim() }
-        : {
-            texto: input.value.trim(),
-            zona_id: null,
-            ancla_id: null,
-            tipo: null,
-            auto: true,
-          },
-    );
+    rechazo = "";
+    const texto = input.value.trim();
+    const guardado = opciones.original?.();
+    if (guardado && texto === guardado.texto.trim()) {
+      // Volvió al texto guardado: no hay cambio.
+      escribiendo = false;
+      Object.assign(L(), guardado);
+    } else
+      Object.assign(
+        L(),
+        zonaFija()
+          ? { texto, ref: null }
+          : {
+              texto,
+              zona_id: null,
+              ancla_id: null,
+              tipo: null,
+              auto: true,
+              ref: null,
+            },
+      );
     pintarChip();
     alCambiar();
     window.clearTimeout(t);
@@ -574,6 +645,7 @@ export function iniciarLugar(
       Object.assign(L(), l);
       input.value = l.texto;
       escribiendo = false;
+      rechazo = "";
       pintarChip();
     },
   };

@@ -1430,6 +1430,7 @@ async function handleStripeReembolso(request, env) {
   const codigo = String((b && b.codigo) || "").trim().toUpperCase();
   const clave = String((b && b.clave) || "").trim().slice(0, 120);
   const monto = Number(b && b.monto);
+  const concepto = String((b && b.concepto) || "").replace(/[\r\n\t]+/g, " ").trim().slice(0, 200);
   if (
     !/^(cs|pi)_[A-Za-z0-9_]+$/.test(referencia) ||
     !codigo ||
@@ -1492,6 +1493,8 @@ async function handleStripeReembolso(request, env) {
         reason: "requested_by_customer",
         "metadata[bookingCode]": codigo,
         "metadata[origen]": "crm",
+        "metadata[crmReembolsoId]": clave,
+        ...(concepto ? { "metadata[concepto]": concepto } : {}),
       }),
     });
     const rf = await r.json();
@@ -1543,11 +1546,23 @@ async function crmReembolso(env, datos) {
   if (!env.CRM_API_URL) return;
   // Si el reembolso salió del propio CRM, hay que darle tiempo de guardarlo para no avisar de más.
   await new Promise((r) => setTimeout(r, 20000));
+  let reembolsos = null; // null: no se pudo leer; el CRM usa el acumulado, como hasta ahora
+  try {
+    const rl = await fetch(`https://api.stripe.com/v1/refunds?charge=${encodeURIComponent(datos.cobro)}&limit=100`, {
+      headers: { Authorization: `Bearer ${env.STRIPE_SECRET_KEY}` },
+      signal: AbortSignal.timeout(10000),
+    });
+    const dl = await rl.json();
+    if (rl.ok && !dl.has_more)
+      reembolsos = dl.data
+        .filter((x) => x.status !== "failed" && x.status !== "canceled")
+        .map((x) => ({ id: x.id, monto: x.amount / 100 }));
+  } catch {}
   try {
     const res = await _crmCouponFetch(env, "/reservas/stripe-evento", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ tipo: "reembolso", ...datos }),
+      body: JSON.stringify({ tipo: "reembolso", ...datos, ...(reembolsos ? { reembolsos } : {}) }),
     });
     const r = await res.json().catch(() => ({}));
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
@@ -1560,7 +1575,7 @@ async function crmReembolso(env, datos) {
     else if (r.resultado === "sin_asignar")
       await _telegram(
         env,
-        `⚠️ <b>REEMBOLSO EN STRIPE SIN ASIGNAR</b>\n\n🔖 <code>${_escH(datos.codigo)}</code> · varios traslados\n💰 Reembolsado: <b>${_escH(datos.monto)} ${_escH(datos.moneda)}</b>\n\n👉 <i>Cancela el traslado que corresponda en el CRM con «Solo registrar».</i>`,
+        `⚠️ <b>REEMBOLSO EN STRIPE SIN ASIGNAR</b>\n\n🔖 <code>${_escH(datos.codigo)}</code> · varios traslados\n💰 Reembolsado: <b>${_escH(datos.monto)} ${_escH(datos.moneda)}</b>\n\n👉 <i>Asígnalo desde la reserva en el CRM</i>`,
         { html: true },
       );
     // "ya_registrado": salió del propio CRM, no hay nada que avisar.
@@ -1839,6 +1854,8 @@ async function handleStripeWebhook(request, env, ctx) {
       idioma: meta.idioma || "en",
       referenciaPagoExterna: session.id || "",
       tarifa: meta.tarifa || "",
+      zonaOrigen: meta.zonaOrigen || "",
+      zonaDestino: meta.zonaDestino || "",
     };
     // Multi-stop: los tramos viajan en la metadata de Stripe (tramo1, tramo2, …)
     const _nT = parseInt(meta.nTramos, 10) || 0;
@@ -1925,7 +1942,7 @@ async function handleStripeWebhook(request, env, ctx) {
   }
     if (event.type === "charge.refunded") {
     const ch = (event.data && event.data.object) || {};
-    const codigo = String((ch.metadata && ch.metadata.bookingCode) || "").toUpperCase();
+    const codigo = String((ch.metadata && (ch.metadata.bookingCode || ch.metadata.crmReserva)) || "").toUpperCase();
     const monto = (ch.amount_refunded || 0) / 100; // acumulado del cobro
     const moneda = String(ch.currency || "").toUpperCase();
     if (!codigo) {
@@ -1938,7 +1955,7 @@ async function handleStripeWebhook(request, env, ctx) {
         ),
       );
     } else {
-      ctx.waitUntil(crmReembolso(env, { codigo, monto, moneda, cobro: ch.id }));
+      ctx.waitUntil(crmReembolso(env, { codigo, monto, moneda, cobro: ch.id, pagoId: parseInt(ch.metadata && ch.metadata.crmPagoId, 10) || null }));
     }
   }
 
@@ -2184,6 +2201,7 @@ async function handleProcessPayment(request, env, ctx, corsHeaders) {
   // Verificar el token de precio firmado por el servidor
   let tramosPago = null; // Multi-stop (sale del token firmado)
   let tarifaPago = ""; // ECONOMY / PREMIUM (sale del token firmado)
+  let zonasPago = null; // zonas con las que se calculó el precio (salen del token firmado); las guarda el CRM
   let finalAmount = amount;
   let finalCurrency = (currency || "USD").toUpperCase();
   const _needsToken =
@@ -2241,12 +2259,17 @@ async function handleProcessPayment(request, env, ctx, corsHeaders) {
           precioLista: `$${k.listaDisplay !== undefined ? k.listaDisplay : k.amountDisplay} ${_tok.currency}`,
           descuento: String(k.descuento || 0),
           paradas: String(k.stops || 0),
+          zonaOrigen: k.zonaOrigen || "",
+          zonaDestino: k.zonaDestino || "",
         };
       });
+      // Con varios tramos, cada uno lleva sus zonas en su propio dato de metadata
+      if (tramosPago.length === 1) zonasPago = _tok.tramos[0];
       vehicle = `Multi-Route (${tramosPago.length} transfers)`;
     } else if (_tok.vehiculo) {
       const _q = parseInt(_tok.cantidad, 10) || 1;
       vehicle = (_q > 1 ? _q + " × " : "") + _tok.vehiculo;
+      zonasPago = _tok;
     }
     // La tarifa queda a la vista en Stripe (descripción) y en los respaldos
     if (tarifaPago) vehicle += ` · ${tarifaPago === "PREMIUM" ? "Premium" : "Economy"}`;
@@ -2443,6 +2466,12 @@ async function handleProcessPayment(request, env, ctx, corsHeaders) {
             "metadata[extraStop]": String(extraStop).slice(0, 10),
             "metadata[extraStopR]": String(extraStopR).slice(0, 10),
             "metadata[tarifa]": tarifaPago,
+            ...(zonasPago
+              ? {
+                  "metadata[zonaOrigen]": String(zonasPago.zonaOrigen || ""),
+                  "metadata[zonaDestino]": String(zonasPago.zonaDestino || ""),
+                }
+              : {}),
             "payment_intent_data[metadata][bookingCode]": bookingCode || "",
             "payment_intent_data[metadata][vehicle]": vehicle || "",
             "payment_intent_data[metadata][customerName]": customerName.slice(
@@ -4695,7 +4724,7 @@ function _metaTramos(tramos) {
     "payment_intent_data[metadata][nTramos]": String(tramos.length),
   };
   tramos.forEach((t, i) => {
-    out[`metadata[tramo${i + 1}]`] = JSON.stringify({
+    const dato = {
       o: (t.origen || "").slice(0, 120),
       d: (t.destino || "").slice(0, 120),
       f: (t.fecha || "").slice(0, 20),
@@ -4708,7 +4737,11 @@ function _metaTramos(tramos) {
       pa: (t.pasajeros || "").slice(0, 5),
       st: String(t.paradas || "").slice(0, 4),
       b: _prefijoExtras(t.notas).slice(0, 140), // bebidas y sillas
-    }).slice(0, 500);
+    };
+    // Las zonas solo van si caben: un JSON cortado haría perder el tramo completo
+    const conZonas = JSON.stringify({ ...dato, zo: t.zonaOrigen || "", zd: t.zonaDestino || "" });
+    out[`metadata[tramo${i + 1}]`] =
+      conZonas.length <= 500 ? conZonas : JSON.stringify(dato).slice(0, 500);
   });
   return out;
 }
@@ -4746,6 +4779,8 @@ function _tramosDeMetadata(meta, n) {
         pasajeros: j.pa || "",
         notas: j.b || "",
         paradas: j.st || "",
+        zonaOrigen: j.zo || "",
+        zonaDestino: j.zd || "",
       });
     } catch {
       /* tramo ilegible: se omite; el resto de la reserva sigue */
@@ -4992,6 +5027,8 @@ function _bodyDeTramo(body, t, i, n) {
     tipoViaje: "SENCILLO",
     origen: t.origen || "",
     destino: t.destino || "",
+    zonaOrigen: t.zonaOrigen || "",
+    zonaDestino: t.zonaDestino || "",
     fecha: t.fecha || "",
     hora: t.hora || "",
     vuelo: t.vuelo || "",
@@ -5048,6 +5085,7 @@ async function handleStripeEnlace(request, env, corsHeaders) {
   const monto = Number(b.monto);
   const moneda = String(b.moneda || "").toUpperCase();
   const horas = Math.max(1, Math.min(23, parseInt(b.horas, 10) || 23));
+  const concepto = String(b.concepto || "").replace(/[\r\n\t]+/g, " ").trim().slice(0, 120);
   if (!(pagoId > 0) || !/^[A-Z0-9\-]{3,50}$/i.test(codigo) || !(monto > 0 && monto <= 1000000) || !["USD", "MXN", "CAD"].includes(moneda))
     return _json(corsHeaders, { error: "datos" }, 400);
 
@@ -5059,7 +5097,7 @@ async function handleStripeEnlace(request, env, corsHeaders) {
     "adaptive_pricing[enabled]": "false", // sin conversión automática de Stripe
     "line_items[0][price_data][currency]": moneda.toLowerCase(),
     "line_items[0][price_data][unit_amount]": String(Math.round(monto * 100)),
-    "line_items[0][price_data][product_data][name]": `Luxury Transfers Riviera · ${codigo}`,
+    "line_items[0][price_data][product_data][name]": concepto || `Luxury Transfers Riviera · ${codigo}`,
     "line_items[0][price_data][product_data][description]": "Pago de traslado privado",
     expires_at: String(Math.floor(Date.now() / 1000) + horas * 3600),
     success_url: `${retorno}/thank-you?session_id={CHECKOUT_SESSION_ID}&crm=1`,
@@ -5067,7 +5105,7 @@ async function handleStripeEnlace(request, env, corsHeaders) {
     locale: b.idioma === "en" ? "en" : "es",
     "metadata[crmPagoId]": String(pagoId),
     "metadata[crmReserva]": codigo,
-    "payment_intent_data[description]": `LTR ${codigo} (enlace CRM)`,
+    "payment_intent_data[description]": concepto ? `${concepto} (enlace CRM)` : `LTR ${codigo} (enlace CRM)`,
     "payment_intent_data[metadata][crmPagoId]": String(pagoId),
     "payment_intent_data[metadata][crmReserva]": codigo,
   });

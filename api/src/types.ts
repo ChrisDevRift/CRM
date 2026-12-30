@@ -23,4 +23,10 @@ export type Bindings = {
   TELEGRAM_CRM_BOT_TOKEN: string;
   /** Secreto que Telegram envía en cada petición al webhook (16 a 256 caracteres: letras, números, _ y -). */
   TELEGRAM_WEBHOOK_SECRET: string;
+  /** Acceso con Google: id de cliente OAuth (no es secreto, va en wrangler.toml). Vacío = función deshabilitada. */
+  GOOGLE_CLIENT_ID?: string;
+  /** Secreto del cliente OAuth (`wrangler secret put GOOGLE_CLIENT_SECRET`). */
+  GOOGLE_CLIENT_SECRET?: string;
+  /** Solo en desarrollo. Por defecto: <origen de la API>/auth/google/callback. */
+  GOOGLE_REDIRECT_URI?: string;
 };
